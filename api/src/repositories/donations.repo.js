@@ -9,6 +9,7 @@ const donationWithDonorSelect = {
     imageUrl: donationTable.imageUrl,
     title: donationTable.title,
     amount: donationTable.amount,
+    pickupLocation: donationTable.pickupLocation,
     collectBy: donationTable.collectBy,
     notes: donationTable.notes,
     status: donationTable.status,
@@ -93,6 +94,19 @@ export async function updateDonation(id, updatedDonation) {
         return res[0] || null;
     } catch (error) {
         console.error("Error updating donation:", error);
+        throw error;
+    }
+}
+
+export async function deleteDonation(id) {
+    try {
+        const res = await db
+            .delete(donationTable)
+            .where(eq(donationTable.id, id))
+            .returning();
+        return res[0] || null;
+    } catch (error) {
+        console.error("Error deleting donation:", error);
         throw error;
     }
 }

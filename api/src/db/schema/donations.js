@@ -8,6 +8,7 @@ export const donationTable = pgTable("donations", {
     imageUrl: varchar({ length: 255 }).notNull(),
     title: varchar({ length: 255 }).notNull(),
     amount: integer().notNull(),
+    pickupLocation: varchar({ length: 255 }),
     collectBy: timestamp().notNull(),
     notes: varchar({ length: 255 }),
     status: donationStatusEnum().notNull(),
