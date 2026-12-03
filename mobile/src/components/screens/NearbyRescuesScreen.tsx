@@ -19,9 +19,10 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
   const { rescues } = useApp();
   const [selectedFilter, setSelectedFilter] = useState<'best' | '5km' | 'soon'>('best');
 
-  const mainRescue = rescues.find((r) => r.id === 'AM-0128') || rescues[0];
-  const secondRescue = rescues.find((r) => r.id === 'AM-0129') || rescues[1];
-  const expiredRescue = rescues.find((r) => r.status === 'expired') || rescues[2];
+  const activeRescues = rescues.filter((r) => r.status !== 'expired');
+  const mainRescue = activeRescues[0];
+  const additionalRescues = activeRescues.slice(1);
+  const expiredRescues = rescues.filter((r) => r.status === 'expired');
 
   return (
     <ScrollView
@@ -57,13 +58,15 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
           <Text style={styles.mapAreaLabel}>GULBERG III</Text>
 
           {/* Active Rescue Pin Badge */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => onSelectRescue(mainRescue)}
-            style={styles.mapPinPill}>
-            <MaterialCommunityIcons name="cube-outline" size={12} color="#FFFFFF" />
-            <Text style={styles.mapPinText}>120 meals</Text>
-          </TouchableOpacity>
+          {mainRescue && (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => onSelectRescue(mainRescue)}
+              style={styles.mapPinPill}>
+              <MaterialCommunityIcons name="cube-outline" size={12} color="#FFFFFF" />
+              <Text style={styles.mapPinText}>{mainRescue.servings} meals</Text>
+            </TouchableOpacity>
+          )}
 
           {/* Secondary Pin Marker */}
           <View style={styles.mapSecondaryPin}>
@@ -127,7 +130,9 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
       {/* List Header */}
       <View style={styles.listHeaderRow}>
         <View>
-          <Text style={styles.listHeaderTitle}>2 rescues near you</Text>
+          <Text style={styles.listHeaderTitle}>
+            {activeRescues.length} {activeRescues.length === 1 ? 'rescue' : 'rescues'} near you
+          </Text>
           <Text style={styles.listHeaderSubtitle}>
             Matched by distance, deadline, quantity & partner capacity.
           </Text>
@@ -138,89 +143,104 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
       </View>
 
       {/* Rescue Card 1 (Main/Hero) */}
-      <TouchableOpacity
-        activeOpacity={0.9}
-        onPress={() => onSelectRescue(mainRescue)}
-        style={styles.heroRescueCard}>
-        <Image
-          source={mainRescue.imageUri || require('@/assets/images/biryani_trays.jpg')}
-          style={styles.heroCardImage}
-          resizeMode="cover"
-        />
+      {mainRescue ? (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => onSelectRescue(mainRescue)}
+          style={styles.heroRescueCard}>
+          <Image
+            source={mainRescue.imageUri || require('@/assets/images/biryani_trays.jpg')}
+            style={styles.heroCardImage}
+            resizeMode="cover"
+          />
 
-        <View style={styles.heroCardContent}>
-          {/* Pills row */}
-          <View style={styles.cardBadgesRow}>
-            <View style={styles.badgeAvailable}>
-              <Text style={styles.badgeAvailableText}>Available</Text>
+          <View style={styles.heroCardContent}>
+            {/* Pills row */}
+            <View style={styles.cardBadgesRow}>
+              <View style={styles.badgeAvailable}>
+                <Text style={styles.badgeAvailableText}>
+                  {mainRescue.status === 'claimed' ? 'Claimed' : 'Available'}
+                </Text>
+              </View>
+              <View style={styles.badgeUrgent}>
+                <Ionicons name="time-outline" size={12} color={AmanahColors.amber} />
+                <Text style={styles.badgeUrgentText}>{mainRescue.timeLeft}</Text>
+              </View>
             </View>
-            <View style={styles.badgeUrgent}>
-              <Ionicons name="time-outline" size={12} color={AmanahColors.amber} />
-              <Text style={styles.badgeUrgentText}>{mainRescue.timeLeft}</Text>
+
+            <Text style={styles.rescueCardTitle}>{mainRescue.title}</Text>
+            <Text style={styles.rescueCardSubtitle}>{mainRescue.subtitle}</Text>
+
+            {/* Logistics meta */}
+            <View style={styles.metaRow}>
+              <Ionicons name="location-outline" size={14} color={AmanahColors.textSecondary} />
+              <Text style={styles.metaText}>
+                {mainRescue.pickupDistance} · {mainRescue.pickupLocation}
+              </Text>
+            </View>
+
+            {/* Receiving Partner */}
+            <View style={styles.partnerRow}>
+              <Ionicons name="shield-checkmark-outline" size={14} color={AmanahColors.primary} />
+              <Text style={styles.partnerText}>
+                {mainRescue.receiverName} can receive all {mainRescue.servings} meals
+              </Text>
+            </View>
+
+            {/* View Details Link */}
+            <View style={styles.viewDetailsRow}>
+              <Text style={styles.viewDetailsText}>View rescue details</Text>
+              <Feather name="arrow-up-right" size={16} color={AmanahColors.primary} />
             </View>
           </View>
-
-          <Text style={styles.rescueCardTitle}>{mainRescue.title}</Text>
-          <Text style={styles.rescueCardSubtitle}>{mainRescue.subtitle}</Text>
-
-          {/* Logistics meta */}
-          <View style={styles.metaRow}>
-            <Ionicons name="location-outline" size={14} color={AmanahColors.textSecondary} />
-            <Text style={styles.metaText}>
-              {mainRescue.pickupDistance} · Gulberg III · {mainRescue.vehicleReq.split('·')[0].trim()}
-            </Text>
-          </View>
-
-          {/* Receiving Partner */}
-          <View style={styles.partnerRow}>
-            <Ionicons name="shield-checkmark-outline" size={14} color={AmanahColors.primary} />
-            <Text style={styles.partnerText}>
-              {mainRescue.receiverName} can receive all {mainRescue.servings} meals
-            </Text>
-          </View>
-
-          {/* View Details Link */}
-          <View style={styles.viewDetailsRow}>
-            <Text style={styles.viewDetailsText}>View rescue details</Text>
-            <Feather name="arrow-up-right" size={16} color={AmanahColors.primary} />
+        </TouchableOpacity>
+      ) : (
+        <View style={styles.expiredCard}>
+          <Ionicons name="cube-outline" size={18} color={AmanahColors.textMuted} />
+          <View style={styles.expiredDetails}>
+            <Text style={styles.expiredTitle}>No active rescues right now</Text>
+            <Text style={styles.expiredSubtitle}>Check back soon for new surplus food listings.</Text>
           </View>
         </View>
-      </TouchableOpacity>
+      )}
 
-      {/* Rescue Card 2 (Bread & Daal) */}
-      {secondRescue && (
+      {/* Additional Active Rescues */}
+      {additionalRescues.map((item) => (
         <TouchableOpacity
+          key={item.id}
           activeOpacity={0.85}
-          onPress={() => onSelectRescue(secondRescue)}
+          onPress={() => onSelectRescue(item)}
           style={styles.compactRescueCard}>
           <Image
-            source={secondRescue.imageUri || require('@/assets/images/bread_daal.jpg')}
+            source={item.imageUri || require('@/assets/images/bread_daal.jpg')}
             style={styles.compactThumb}
             resizeMode="cover"
           />
           <View style={styles.compactDetails}>
-            <Text style={styles.compactTitle}>{secondRescue.title}</Text>
-            <Text style={styles.compactSubtitle}>{secondRescue.subtitle}</Text>
+            <Text style={styles.compactTitle}>{item.title}</Text>
+            <Text style={styles.compactSubtitle}>{item.subtitle}</Text>
             <View style={styles.compactActionRow}>
-              <Text style={styles.compactDeadline}>Collect by 20:30</Text>
+              <Text style={styles.compactDeadline}>{item.collectDeadline}</Text>
               <Text style={styles.compactDot}>·</Text>
               <Text style={styles.compactLink}>View details →</Text>
             </View>
           </View>
         </TouchableOpacity>
-      )}
+      ))}
 
-      {/* Rescue Card 3 (Expired) */}
-      {expiredRescue && (
-        <View style={styles.expiredCard}>
+      {/* Expired Rescues */}
+      {expiredRescues.map((expired) => (
+        <View key={expired.id} style={styles.expiredCard}>
           <Ionicons name="time-outline" size={16} color={AmanahColors.textMuted} />
           <View style={styles.expiredDetails}>
-            <Text style={styles.expiredTitle}>{expiredRescue.title}</Text>
-            <Text style={styles.expiredSubtitle}>Expired at 18:00 · No longer claimable</Text>
+            <Text style={styles.expiredTitle}>{expired.title}</Text>
+            <Text style={styles.expiredSubtitle}>
+              {expired.collectDeadline} · No longer claimable
+            </Text>
           </View>
           <Feather name="lock" size={14} color={AmanahColors.textMuted} />
         </View>
-      )}
+      ))}
     </ScrollView>
   );
 }

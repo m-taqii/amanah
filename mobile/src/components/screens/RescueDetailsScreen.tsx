@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
@@ -24,14 +25,27 @@ export function RescueDetailsScreen({
   onClaimSuccess,
 }: RescueDetailsScreenProps) {
   const { claimRescue } = useApp();
+  const [isClaiming, setIsClaiming] = useState(false);
 
-  const handleClaim = () => {
-    claimRescue(rescue.id);
-    Alert.alert(
-      'Rescue Claimed!',
-      'This donation is now exclusively reserved for you. Please head to Barkat Catering for pickup.',
-      [{ text: 'Start Pickup', onPress: onClaimSuccess }]
-    );
+  const handleClaim = async () => {
+    if (isClaiming) return;
+    setIsClaiming(true);
+    try {
+      await claimRescue(rescue.id);
+      Alert.alert(
+        'Rescue Claimed!',
+        `This donation is now exclusively reserved for you. Please head to ${rescue.pickupLocation} for pickup.`,
+        [{ text: 'Start Pickup', onPress: onClaimSuccess }]
+      );
+    } catch (error: any) {
+      const msg =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not claim this rescue. Please try again.';
+      Alert.alert('Claim Failed', msg);
+    } finally {
+      setIsClaiming(false);
+    }
   };
 
   return (
@@ -50,11 +64,17 @@ export function RescueDetailsScreen({
       <View style={styles.badgeRow}>
         <View style={styles.availableBadge}>
           <Ionicons name="cube-outline" size={13} color={AmanahColors.primary} />
-          <Text style={styles.availableBadgeText}>Available to claim</Text>
+          <Text style={styles.availableBadgeText}>
+            {rescue.status === 'claimed'
+              ? 'Already claimed'
+              : rescue.status === 'expired'
+              ? 'Expired'
+              : 'Available to claim'}
+          </Text>
         </View>
         <View style={styles.urgentBadge}>
           <Ionicons name="time-outline" size={13} color={AmanahColors.amber} />
-          <Text style={styles.urgentBadgeText}>75 min left</Text>
+          <Text style={styles.urgentBadgeText}>{rescue.timeLeft}</Text>
         </View>
       </View>
 
@@ -65,7 +85,7 @@ export function RescueDetailsScreen({
       {/* Collect deadline row */}
       <View style={styles.deadlineContainer}>
         <Ionicons name="time-outline" size={15} color={AmanahColors.amber} />
-        <Text style={styles.deadlineLabel}>Collect today before 20:00</Text>
+        <Text style={styles.deadlineLabel}>Collect by {rescue.collectDeadline}</Text>
       </View>
 
       {/* Logistics Details Card */}
@@ -77,11 +97,9 @@ export function RescueDetailsScreen({
           </View>
           <View style={styles.logisticsItemContent}>
             <Text style={styles.logisticsItemTitle}>
-              Pickup · {rescue.pickupDistance} away
+              Pickup · {rescue.pickupDistance}
             </Text>
-            <Text style={styles.logisticsItemText}>
-              24 Main Boulevard, Gulberg III, Lahore. Use the catering entrance.
-            </Text>
+            <Text style={styles.logisticsItemText}>{rescue.pickupLocation}</Text>
           </View>
         </View>
 
@@ -103,7 +121,7 @@ export function RescueDetailsScreen({
         {/* Donor Contact Preview Row */}
         <View style={styles.logisticsItem}>
           <View style={styles.logisticsItemContent}>
-            <Text style={styles.logisticsItemTitle}>Ayesha - Donor contact</Text>
+            <Text style={styles.logisticsItemTitle}>{rescue.donorName} - Donor contact</Text>
             <Text style={styles.logisticsItemText}>Coordinate access after claiming</Text>
           </View>
           <View style={styles.chatIconPlaceholder}>
@@ -118,8 +136,8 @@ export function RescueDetailsScreen({
       {/* 2 Stats Cards */}
       <View style={styles.statsRow}>
         <View style={styles.statBox}>
-          <Text style={styles.statLabel}>PREPARED TODAY</Text>
-          <Text style={styles.statValue}>17:30</Text>
+          <Text style={styles.statLabel}>PREPARED</Text>
+          <Text style={styles.statValue}>{rescue.preparedTime}</Text>
         </View>
         <View style={styles.statBox}>
           <Text style={styles.statLabel}>FOOD CATEGORY</Text>
@@ -170,10 +188,22 @@ export function RescueDetailsScreen({
       {/* Big Action CTA */}
       <TouchableOpacity
         activeOpacity={0.85}
+        disabled={isClaiming || rescue.status !== 'available'}
         onPress={handleClaim}
-        style={styles.claimButton}>
-        <Text style={styles.claimButtonText}>Claim this rescue</Text>
-        <MaterialCommunityIcons name="handshake-outline" size={18} color="#FFFFFF" />
+        style={[
+          styles.claimButton,
+          (isClaiming || rescue.status !== 'available') && { opacity: 0.6 },
+        ]}>
+        {isClaiming ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <>
+            <Text style={styles.claimButtonText}>
+              {rescue.status === 'available' ? 'Claim this rescue' : `Status: ${rescue.status}`}
+            </Text>
+            <MaterialCommunityIcons name="handshake-outline" size={18} color="#FFFFFF" />
+          </>
+        )}
       </TouchableOpacity>
 
       <Text style={styles.claimDisclaimer}>

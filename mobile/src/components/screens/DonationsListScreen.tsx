@@ -19,7 +19,7 @@ export function DonationsListScreen({
   onOpenDonate,
   onSelectRescue,
 }: DonationsListScreenProps) {
-  const { role, rescues, activeRescueStage } = useApp();
+  const { role, rescues, activeRescueId, activeRescueStage } = useApp();
 
   return (
     <ScrollView
@@ -51,13 +51,15 @@ export function DonationsListScreen({
 
       {/* List items */}
       {rescues.map((item) => {
-        const isCurrentActive = item.id === 'AM-0128';
+        const isCurrentActive = item.id === activeRescueId && item.status === 'claimed';
         const displayStatus = isCurrentActive
           ? activeRescueStage === 'delivered'
             ? 'Delivered'
             : activeRescueStage === 'collected'
             ? 'In Transit'
             : 'Claimed'
+          : item.status === 'claimed'
+          ? 'Claimed'
           : item.status === 'expired'
           ? 'Expired'
           : 'Available';

@@ -17,7 +17,9 @@ interface DonorHomeScreenProps {
 }
 
 export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScreenProps) {
-  const { activeRescueStage } = useApp();
+  const { activeRescueStage, currentUser, rescues } = useApp();
+  const firstName = currentUser?.name?.split(' ')[0] || 'Friend';
+  const activeDonation = rescues[0];
 
   return (
     <ScrollView
@@ -41,7 +43,7 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
         <Text style={styles.headline}>Good food.</Text>
         <Text style={styles.headline}>A better tomorrow.</Text>
         <Text style={styles.subGreeting}>
-          Assalam-o-Alaikum, Ayesha. Let&apos;s put your surplus to good use.
+          Assalam-o-Alaikum, {firstName}. Let&apos;s put your surplus to good use.
         </Text>
       </View>
 
@@ -86,12 +88,16 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
               {activeRescueStage === 'collected' ? 'In transit' : 'Pickup arranged'}
             </Text>
           </View>
-          <Text style={styles.donationId}>AM-0128</Text>
+          <Text style={styles.donationId}>{activeDonation?.id || 'AM-0128'}</Text>
         </View>
 
         {/* Donation Details */}
-        <Text style={styles.itemTitle}>120 untouched meal portions</Text>
-        <Text style={styles.itemSubtitle}>Barkat Catering · Wedding surplus</Text>
+        <Text style={styles.itemTitle}>
+          {activeDonation?.title || '120 untouched meal portions'}
+        </Text>
+        <Text style={styles.itemSubtitle}>
+          {activeDonation?.subtitle || 'Barkat Catering · Wedding surplus'}
+        </Text>
 
         {/* Volunteer Info Block */}
         <View style={styles.volunteerBlock}>
@@ -99,15 +105,25 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
             <Ionicons name="person-outline" size={16} color={AmanahColors.primary} />
           </View>
           <View style={styles.volunteerDetails}>
-            <Text style={styles.volunteerName}>Hamza is collecting your donation</Text>
-            <Text style={styles.volunteerStatus}>Volunteer · Pickup expected by 19:10</Text>
+            <Text style={styles.volunteerName}>
+              {activeDonation?.status === 'available'
+                ? 'Waiting for nearby volunteer'
+                : 'Hamza is collecting your donation'}
+            </Text>
+            <Text style={styles.volunteerStatus}>
+              {activeDonation?.status === 'available'
+                ? 'Listed · Broadcasted in Lahore'
+                : 'Volunteer · Pickup arranged'}
+            </Text>
           </View>
         </View>
 
         {/* Collect by notice */}
         <View style={styles.deadlineRow}>
           <Ionicons name="time-outline" size={15} color={AmanahColors.amber} />
-          <Text style={styles.deadlineText}>Collect by 20:00 today</Text>
+          <Text style={styles.deadlineText}>
+            Collect by {activeDonation?.collectDeadline || '20:00 today'}
+          </Text>
         </View>
 
         {/* Track donation CTA */}
