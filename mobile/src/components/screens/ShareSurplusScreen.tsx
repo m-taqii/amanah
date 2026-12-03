@@ -8,53 +8,188 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
+import { createDonation } from '@/lib/api';
 
 interface ShareSurplusScreenProps {
   onBack: () => void;
   onSubmitSuccess: () => void;
 }
 
+function getDefaultDeadlineLabel(hoursAhead = 2): string {
+  const future = new Date(Date.now() + hoursAhead * 60 * 60 * 1000);
+  const hh = String(future.getHours()).padStart(2, '0');
+  const mm = String(future.getMinutes()).padStart(2, '0');
+  const isToday = future.toDateString() === new Date().toDateString();
+  return `${isToday ? 'Today' : 'Tomorrow'}, ${hh}:${mm}`;
+}
+
+function parseCollectByToIso(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Handle "Today, 20:00", "Tomorrow, 09:30", or "20:00"
+  const relativeMatch = trimmed.match(/^(?:(today|tomorrow)[,\s]+)?(\d{1,2}):(\d{2})(?:\s*(am|pm))?$/i);
+  if (relativeMatch) {
+    const dayKeyword = relativeMatch[1]?.toLowerCase();
+    let hours = parseInt(relativeMatch[2], 10);
+    const minutes = parseInt(relativeMatch[3], 10);
+    const meridiem = relativeMatch[4]?.toLowerCase();
+
+    if (meridiem === 'pm' && hours < 12) hours += 12;
+    if (meridiem === 'am' && hours === 12) hours = 0;
+    if (hours > 23 || minutes > 59) return null;
+
+    const target = new Date();
+    if (dayKeyword === 'tomorrow') {
+      target.setDate(target.getDate() + 1);
+    }
+    target.setHours(hours, minutes, 0, 0);
+    return target.toISOString();
+  }
+
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return parsed.toISOString();
+  }
+
+  return null;
+}
+
 export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScreenProps) {
-  const { addDonation } = useApp();
+  const { refreshDonations, currentUser } = useApp();
 
   const [title, setTitle] = useState('Untouched chicken biryani meals');
   const [category] = useState('Cooked meals');
   const [servings, setServings] = useState('120');
-  const [location, setLocation] = useState('Barkat Catering, 24 Main Blvd, Gulberg III, Lahore');
+  const [location, setLocation] = useState(
+    currentUser?.address || 'Barkat Catering, 24 Main Blvd, Gulberg III, Lahore'
+  );
   const [preparedAt, setPreparedAt] = useState('Today, 17:30');
-  const [collectBy, setCollectBy] = useState('Today, 20:00');
+  const [collectBy, setCollectBy] = useState(() => getDefaultDeadlineLabel(2));
   const [storage] = useState('Hot-held in covered catering warmers');
   const [notes, setNotes] = useState(
     'Untouched, individually packed. Contains dairy. Bring a car; 6 insulated crates provided.'
   );
   const [agreed, setAgreed] = useState(true);
+  const [selectedImage, setSelectedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = () => {
+  const pickFromLibrary = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission required', 'Please allow photo library access to upload a food photo.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [16, 10],
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets?.[0]) {
+      setSelectedImage(result.assets[0]);
+    }
+  };
+
+  const takePhoto = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission required', 'Please allow camera access to take a food photo.');
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [16, 10],
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets?.[0]) {
+      setSelectedImage(result.assets[0]);
+    }
+  };
+
+  const handleChoosePhoto = () => {
+    Alert.alert('Add Food Photo', 'Choose how you want to add a photo of the surplus food:', [
+      { text: 'Take Photo', onPress: takePhoto },
+      { text: 'Choose from Gallery', onPress: pickFromLibrary },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const handleSubmit = async () => {
     if (!agreed) {
       Alert.alert('Agreement required', 'Please confirm the details are accurate before submitting.');
       return;
     }
+    if (!selectedImage) {
+      Alert.alert('Food photo required', 'Please select or take a photo of the food before posting.');
+      return;
+    }
+    if (!title.trim()) {
+      Alert.alert('Title required', 'Please enter a donation title.');
+      return;
+    }
 
-    addDonation({
-      title,
-      category,
-      servings: parseInt(servings, 10) || 100,
-      pickupLocation: location,
-      preparedTime: preparedAt,
-      collectDeadline: collectBy,
-      storageNotes: storage,
-      dietaryNotes: notes,
-    });
+    const parsedAmount = parseInt(servings, 10);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      Alert.alert('Invalid servings', 'Please enter a valid positive number of servings.');
+      return;
+    }
 
-    Alert.alert(
-      'Donation Posted!',
-      'Your surplus listing has been broadcast to verified volunteer couriers in Gulberg.',
-      [{ text: 'View Status', onPress: onSubmitSuccess }]
-    );
+    const collectByIso = parseCollectByToIso(collectBy);
+    if (!collectByIso) {
+      Alert.alert(
+        'Invalid deadline',
+        'Please enter a valid time (e.g. "Today, 21:30" or tap a quick deadline preset).'
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const formData = new FormData();
+      const uri = selectedImage.uri;
+      const ext = uri.split('.').pop()?.toLowerCase() || 'jpg';
+      const fileName = selectedImage.fileName || `food_${Date.now()}.${ext}`;
+      const mimeType = selectedImage.mimeType || `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+
+      formData.append('image', {
+        uri,
+        name: fileName,
+        type: mimeType,
+      } as any);
+      formData.append('title', title.trim());
+      formData.append('amount', String(parsedAmount));
+      formData.append('collectBy', collectByIso);
+      formData.append('notes', notes.trim());
+      formData.append('status', 'available');
+
+      await createDonation(formData);
+      await refreshDonations();
+
+      Alert.alert(
+        'Donation Posted!',
+        'Your surplus listing and photo have been uploaded and broadcast to nearby volunteers.',
+        [{ text: 'View Status', onPress: onSubmitSuccess }]
+      );
+    } catch (error: any) {
+      const message =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not post your donation. Please try again.';
+      Alert.alert('Submission Failed', message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -73,20 +208,32 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
         <View style={styles.stepBadgeActive}>
           <Text style={styles.stepBadgeText}>1. Food & collection</Text>
         </View>
-        <Text style={styles.nextStepText}>Next: review & post</Text>
+        <Text style={styles.nextStepText}>Next: upload & broadcast</Text>
       </View>
 
       {/* Photo Container */}
       <View style={styles.photoContainer}>
-        <Image
-          source={require('@/assets/images/biryani_trays.jpg')}
-          style={styles.photo}
-          resizeMode="cover"
-        />
+        <TouchableOpacity activeOpacity={0.85} onPress={handleChoosePhoto}>
+          <Image
+            source={
+              selectedImage
+                ? { uri: selectedImage.uri }
+                : require('@/assets/images/biryani_trays.jpg')
+            }
+            style={styles.photo}
+            resizeMode="cover"
+          />
+        </TouchableOpacity>
         <View style={styles.photoMetaRow}>
-          <Text style={styles.photoMetaText}>Photo added · untouched meal trays</Text>
-          <TouchableOpacity activeOpacity={0.7}>
-            <Text style={styles.changePhotoText}>Change</Text>
+          <Text style={styles.photoMetaText}>
+            {selectedImage
+              ? 'Photo selected · ready to upload'
+              : 'Tap photo or Change to attach a real food photo'}
+          </Text>
+          <TouchableOpacity activeOpacity={0.7} onPress={handleChoosePhoto}>
+            <Text style={styles.changePhotoText}>
+              {selectedImage ? 'Change' : 'Select photo'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -172,6 +319,8 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
               style={[styles.textInput, styles.inputFlex]}
               value={collectBy}
               onChangeText={setCollectBy}
+              placeholder="Today, 21:00"
+              placeholderTextColor={AmanahColors.placeholder}
             />
             <Ionicons
               name="time-outline"
@@ -181,6 +330,19 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
             />
           </View>
         </View>
+      </View>
+
+      {/* Quick Deadline Presets */}
+      <View style={styles.presetRow}>
+        {[2, 4, 6].map((hrs) => (
+          <TouchableOpacity
+            key={hrs}
+            activeOpacity={0.8}
+            onPress={() => setCollectBy(getDefaultDeadlineLabel(hrs))}
+            style={styles.presetChip}>
+            <Text style={styles.presetChipText}>+{hrs}h from now</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* Deadline Notice */}
@@ -207,6 +369,7 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
           onChangeText={setNotes}
           multiline
           numberOfLines={3}
+          maxLength={255}
           placeholder="Details on food packaging, allergen notes, vehicle requirements..."
           placeholderTextColor={AmanahColors.placeholder}
         />
@@ -237,10 +400,22 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
       {/* CTA Button */}
       <TouchableOpacity
         activeOpacity={0.85}
+        disabled={isSubmitting}
         onPress={handleSubmit}
-        style={styles.submitButton}>
-        <Text style={styles.submitButtonText}>Review donation</Text>
-        <Feather name="arrow-right" size={18} color="#FFFFFF" />
+        style={[styles.submitButton, isSubmitting && { opacity: 0.7 }]}>
+        {isSubmitting ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <>
+            <Text style={styles.submitButtonText}>Post donation</Text>
+            <Feather name="arrow-right" size={18} color="#FFFFFF" />
+          </>
+        )}
+      </TouchableOpacity>
+
+      {/* Cancel back link */}
+      <TouchableOpacity activeOpacity={0.7} onPress={onBack} disabled={isSubmitting}>
+        <Text style={styles.cancelText}>Cancel & go back</Text>
       </TouchableOpacity>
 
       {/* Footer restriction */}
@@ -300,7 +475,7 @@ const styles = StyleSheet.create({
   },
   photo: {
     width: '100%',
-    height: 140,
+    height: 150,
     borderRadius: Radius.lg,
     marginBottom: 6,
   },
@@ -313,9 +488,10 @@ const styles = StyleSheet.create({
   photoMetaText: {
     fontSize: 11,
     color: AmanahColors.textSecondary,
+    flex: 1,
   },
   changePhotoText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: AmanahColors.primary,
   },
@@ -369,11 +545,27 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 12,
   },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: -6,
+    marginBottom: 12,
+  },
+  presetChip: {
+    backgroundColor: AmanahColors.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+  },
+  presetChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: AmanahColors.primary,
+  },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: -4,
     marginBottom: 14,
   },
   infoText: {
@@ -440,6 +632,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  cancelText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: AmanahColors.textSecondary,
+    textAlign: 'center',
+    marginBottom: 10,
   },
   subtextFooter: {
     fontSize: 11,
