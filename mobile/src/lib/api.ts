@@ -70,9 +70,20 @@ async function register(
   return response.data;
 }
 
+async function updateProfile(data: {
+  name?: string;
+  phone?: string;
+  address?: string;
+  role?: string;
+}): Promise<any> {
+  const response = await api.patch('/user/me', data);
+  return response.data;
+}
+
 export interface DonationPayload {
   title: string;
   amount: number;
+  pickupLocation?: string;
   collectBy: string | Date;
   imageUrl?: string;
   notes?: string;
@@ -87,6 +98,25 @@ async function createDonation(data: FormData | DonationPayload): Promise<any> {
     timeout: isFormData ? 30000 : 15000,
   });
 
+  return response.data;
+}
+
+// Update an existing donation (supports FormData or partial JSON)
+async function updateDonation(
+  id: number | string,
+  data: FormData | Partial<DonationPayload>
+): Promise<any> {
+  const isFormData = typeof FormData !== 'undefined' && data instanceof FormData;
+  const response = await api.patch(`/donations/${id}`, data, {
+    headers: isFormData ? { 'Content-Type': 'multipart/form-data' } : undefined,
+    timeout: isFormData ? 30000 : 15000,
+  });
+  return response.data;
+}
+
+// Delete a donation owned by the authenticated user
+async function deleteDonation(id: number | string): Promise<any> {
+  const response = await api.delete(`/donations/${id}`);
   return response.data;
 }
 
@@ -114,7 +144,10 @@ async function updateDonationStatus(
 export {
   login,
   register,
+  updateProfile,
   createDonation,
+  updateDonation,
+  deleteDonation,
   getDonations,
   getMyDonations,
   updateDonationStatus,
