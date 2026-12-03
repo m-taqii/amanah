@@ -5,7 +5,13 @@ import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 
 export function ImpactScreen() {
-  const { role } = useApp();
+  const { role, myDonations, rescues } = useApp();
+  const relevantList =
+    role === 'donor'
+      ? myDonations
+      : rescues.filter((r) => r.status === 'claimed' || r.status === 'collected' || r.status === 'delivered');
+  const totalMeals = relevantList.reduce((sum, item) => sum + (item.servings || 0), 0);
+  const co2Kg = Math.round(totalMeals * 0.42);
 
   return (
     <ScrollView
@@ -20,7 +26,7 @@ export function ImpactScreen() {
       {/* Main KPI */}
       <View style={styles.kpiCard}>
         <MaterialCommunityIcons name="heart-pulse" size={32} color="#FFFFFF" />
-        <Text style={styles.kpiNumber}>{role === 'donor' ? '760' : '380'}</Text>
+        <Text style={styles.kpiNumber}>{totalMeals}</Text>
         <Text style={styles.kpiLabel}>Meals shared with families</Text>
         <Text style={styles.kpiSub}>100% verified through local welfare kitchens</Text>
       </View>
@@ -29,14 +35,16 @@ export function ImpactScreen() {
       <View style={styles.metricsRow}>
         <View style={styles.metricCard}>
           <Ionicons name="leaf-outline" size={20} color={AmanahColors.primary} />
-          <Text style={styles.metricValue}>320 kg</Text>
+          <Text style={styles.metricValue}>{co2Kg} kg</Text>
           <Text style={styles.metricLabel}>CO2 Emissions Prevented</Text>
         </View>
 
         <View style={styles.metricCard}>
           <Feather name="award" size={20} color={AmanahColors.amber} />
-          <Text style={styles.metricValue}>{role === 'donor' ? '8' : '5'}</Text>
-          <Text style={styles.metricLabel}>Successful Rescues</Text>
+          <Text style={styles.metricValue}>{relevantList.length}</Text>
+          <Text style={styles.metricLabel}>
+            {role === 'donor' ? 'Donations Posted' : 'Rescues Claimed'}
+          </Text>
         </View>
       </View>
 

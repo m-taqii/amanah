@@ -14,7 +14,7 @@ export function BottomNavBar({ currentTab, onSelectTab }: BottomNavBarProps) {
 
   const donorTabs = [
     { key: 'home', label: 'Home', icon: 'home-outline' },
-    { key: 'donations', label: 'Donations', icon: 'cube-outline' },
+    { key: 'donations', label: 'My donations', icon: 'cube-outline' },
     { key: 'impact', label: 'Impact', icon: 'trending-up-outline' },
     { key: 'profile', label: 'Profile', icon: 'person-outline' },
   ];
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 6,
-    paddingHorizontal: 16,
+    paddingHorizontal: 10,
     borderRadius: Radius.lg,
     minWidth: 70,
   },

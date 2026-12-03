@@ -17,9 +17,10 @@ interface DonorHomeScreenProps {
 }
 
 export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScreenProps) {
-  const { activeRescueStage, currentUser, rescues } = useApp();
+  const { activeRescueStage, currentUser, myDonations } = useApp();
   const firstName = currentUser?.name?.split(' ')[0] || 'Friend';
-  const activeDonation = rescues[0];
+  const activeDonation = myDonations[0];
+  const totalMealsShared = myDonations.reduce((sum, item) => sum + (item.servings || 0), 0);
 
   return (
     <ScrollView
@@ -30,7 +31,7 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
       <View style={styles.locationRow}>
         <View style={styles.locationLeft}>
           <Ionicons name="location-outline" size={16} color={AmanahColors.textSecondary} />
-          <Text style={styles.locationText}>Gulberg, Lahore</Text>
+          <Text style={styles.locationText}>{currentUser?.address || 'Lahore, Pakistan'}</Text>
         </View>
         <TouchableOpacity style={styles.bellButton} activeOpacity={0.7}>
           <Ionicons name="notifications-outline" size={20} color={AmanahColors.text} />
@@ -75,70 +76,85 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
         </TouchableOpacity>
       </View>
 
-      <View style={styles.donationCard}>
-        {/* Card Header */}
-        <View style={styles.cardTopRow}>
-          <View style={styles.statusBadge}>
+      {activeDonation ? (
+        <View style={styles.donationCard}>
+          {/* Card Header */}
+          <View style={styles.cardTopRow}>
+            <View style={styles.statusBadge}>
+              <MaterialCommunityIcons
+                name="truck-delivery-outline"
+                size={14}
+                color={AmanahColors.primary}
+              />
+              <Text style={styles.statusBadgeText}>
+                {activeDonation.status === 'claimed'
+                  ? activeRescueStage === 'collected'
+                    ? 'In transit'
+                    : 'Pickup arranged'
+                  : activeDonation.status === 'expired'
+                  ? 'Expired'
+                  : 'Available'}
+              </Text>
+            </View>
+            <Text style={styles.donationId}>{activeDonation.id}</Text>
+          </View>
+
+          {/* Donation Details */}
+          <Text style={styles.itemTitle}>{activeDonation.title}</Text>
+          <Text style={styles.itemSubtitle}>{activeDonation.subtitle}</Text>
+
+          {/* Volunteer Info Block */}
+          <View style={styles.volunteerBlock}>
+            <View style={styles.volunteerAvatar}>
+              <Ionicons name="person-outline" size={16} color={AmanahColors.primary} />
+            </View>
+            <View style={styles.volunteerDetails}>
+              <Text style={styles.volunteerName}>
+                {activeDonation.status === 'claimed'
+                  ? 'Volunteer assigned for pickup'
+                  : 'Waiting for nearby volunteer'}
+              </Text>
+              <Text style={styles.volunteerStatus}>
+                {activeDonation.status === 'claimed'
+                  ? 'Pickup arranged'
+                  : 'Listed · Visible to nearby volunteers'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Collect by notice */}
+          <View style={styles.deadlineRow}>
+            <Ionicons name="time-outline" size={15} color={AmanahColors.amber} />
+            <Text style={styles.deadlineText}>
+              Collect by {activeDonation.collectDeadline}
+            </Text>
+          </View>
+
+          {/* Track donation CTA */}
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={onTrackDonation}
+            style={styles.trackButton}>
+            <Text style={styles.trackButtonText}>Track donation</Text>
             <MaterialCommunityIcons
-              name="truck-delivery-outline"
-              size={14}
+              name="routes"
+              size={18}
               color={AmanahColors.primary}
             />
-            <Text style={styles.statusBadgeText}>
-              {activeRescueStage === 'collected' ? 'In transit' : 'Pickup arranged'}
-            </Text>
-          </View>
-          <Text style={styles.donationId}>{activeDonation?.id || 'AM-0128'}</Text>
+          </TouchableOpacity>
         </View>
-
-        {/* Donation Details */}
-        <Text style={styles.itemTitle}>
-          {activeDonation?.title || '120 untouched meal portions'}
-        </Text>
-        <Text style={styles.itemSubtitle}>
-          {activeDonation?.subtitle || 'Barkat Catering · Wedding surplus'}
-        </Text>
-
-        {/* Volunteer Info Block */}
-        <View style={styles.volunteerBlock}>
-          <View style={styles.volunteerAvatar}>
-            <Ionicons name="person-outline" size={16} color={AmanahColors.primary} />
-          </View>
-          <View style={styles.volunteerDetails}>
-            <Text style={styles.volunteerName}>
-              {activeDonation?.status === 'available'
-                ? 'Waiting for nearby volunteer'
-                : 'Hamza is collecting your donation'}
-            </Text>
-            <Text style={styles.volunteerStatus}>
-              {activeDonation?.status === 'available'
-                ? 'Listed · Broadcasted in Lahore'
-                : 'Volunteer · Pickup arranged'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Collect by notice */}
-        <View style={styles.deadlineRow}>
-          <Ionicons name="time-outline" size={15} color={AmanahColors.amber} />
-          <Text style={styles.deadlineText}>
-            Collect by {activeDonation?.collectDeadline || '20:00 today'}
+      ) : (
+        <View style={styles.donationCard}>
+          <Text style={styles.itemTitle}>No active donations yet</Text>
+          <Text style={styles.itemSubtitle}>
+            Post surplus food above to notify verified volunteers nearby.
           </Text>
+          <TouchableOpacity activeOpacity={0.8} onPress={onOpenDonate} style={styles.trackButton}>
+            <Text style={styles.trackButtonText}>Post your first donation</Text>
+            <Feather name="plus" size={18} color={AmanahColors.primary} />
+          </TouchableOpacity>
         </View>
-
-        {/* Track donation CTA */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={onTrackDonation}
-          style={styles.trackButton}>
-          <Text style={styles.trackButtonText}>Track donation</Text>
-          <MaterialCommunityIcons
-            name="routes"
-            size={18}
-            color={AmanahColors.primary}
-          />
-        </TouchableOpacity>
-      </View>
+      )}
 
       {/* Impact Summary Box */}
       <View style={styles.impactCard}>
@@ -150,8 +166,10 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
           />
         </View>
         <View style={styles.impactInfo}>
-          <Text style={styles.impactTitle}>760 meals shared so far</Text>
-          <Text style={styles.impactSubtitle}>8 completed donations · Illustrative data</Text>
+          <Text style={styles.impactTitle}>{totalMealsShared} meals shared so far</Text>
+          <Text style={styles.impactSubtitle}>
+            {myDonations.length} {myDonations.length === 1 ? 'donation' : 'donations'} posted
+          </Text>
         </View>
       </View>
 

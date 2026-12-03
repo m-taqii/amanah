@@ -17,7 +17,46 @@ interface ActiveRescueScreenProps {
 }
 
 export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
-  const { activeRescueStage, confirmCollected, confirmDelivered } = useApp();
+  const {
+    role,
+    rescues,
+    myDonations,
+    activeRescueId,
+    activeRescueStage,
+    confirmCollected,
+    confirmDelivered,
+    currentUser,
+  } = useApp();
+
+  const pool = role === 'donor' ? myDonations : rescues;
+  const activeRescue =
+    pool.find((r) => r.id === activeRescueId) ||
+    pool.find((r) => r.status === 'claimed') ||
+    pool[0];
+
+  const firstName = currentUser?.name?.split(' ')[0] || 'Friend';
+  const isDonor = role === 'donor';
+
+  if (!activeRescue) {
+    return (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.contentContainer}
+        showsVerticalScrollIndicator={false}>
+        <View style={styles.titleSection}>
+          <Text style={styles.title}>No active rescue yet</Text>
+          <Text style={styles.subtitle}>
+            {role === 'donor'
+              ? 'Post a food surplus donation to track pickup progress here.'
+              : 'Claim a nearby rescue from the Nearby tab to start a pickup.'}
+          </Text>
+        </View>
+        <TouchableOpacity activeOpacity={0.8} onPress={onBack} style={styles.directionsButton}>
+          <Text style={styles.directionsButtonText}>Go back</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    );
+  }
 
   const handlePhoneCall = (name: string, phone: string) => {
     Alert.alert(`Call ${name}`, `Calling ${phone}...`, [
@@ -35,7 +74,7 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
   const handleDirections = () => {
     Alert.alert(
       'Pickup Directions',
-      'Opening navigation to Barkat Catering (24 Main Blvd, Gulberg III, Lahore). Catering entrance is on back street.',
+      `Opening navigation to ${activeRescue.pickupLocation}.`,
       [{ text: 'Start Route' }]
     );
   };
@@ -43,14 +82,14 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
   const handleCollection = () => {
     Alert.alert(
       'Confirm Collection',
-      'Have you inspected the 120 meal portions and loaded the 6 insulated crates into your vehicle?',
+      `Have you inspected the ${activeRescue.servings} meal portions from ${activeRescue.donorName}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Yes, Food Collected',
           onPress: () => {
             confirmCollected();
-            Alert.alert('Status Updated', 'Collection confirmed. Now proceed to Rehmat Community Kitchen.');
+            Alert.alert('Status Updated', `Collection confirmed. Now proceed to ${activeRescue.receiverName}.`);
           },
         },
       ]
@@ -60,14 +99,14 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
   const handleDelivery = () => {
     Alert.alert(
       'Confirm Delivery',
-      'Has Sana Ahmed at Rehmat Community Kitchen received the 120 meal portions?',
+      `Has ${activeRescue.receiverName} received the ${activeRescue.servings} meal portions?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Confirm Drop-off',
           onPress: () => {
             confirmDelivered();
-            Alert.alert('Mission Complete!', 'JazakAllah! 120 people will receive a warm meal tonight.');
+            Alert.alert('Mission Complete!', `JazakAllah! ${activeRescue.servings} people will receive a warm meal tonight.`);
           },
         },
       ]
@@ -81,18 +120,32 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
       showsVerticalScrollIndicator={false}>
       {/* Hero Title */}
       <View style={styles.titleSection}>
-        <Text style={styles.title}>You&apos;re the connection.</Text>
-        <Text style={styles.subtitle}>Rescue AM-0128 · 120 meal portions</Text>
+        <Text style={styles.title}>
+          {isDonor ? 'Donation status.' : "You're the connection."}
+        </Text>
+        <Text style={styles.subtitle}>
+          {isDonor ? 'Donation' : 'Rescue'} {activeRescue.id} · {activeRescue.servings} meal portions
+        </Text>
       </View>
 
       {/* Reserved Green Banner */}
       <View style={styles.reservedBanner}>
         <View style={styles.reservedTopRow}>
-          <Feather name="lock" size={14} color="#FFFFFF" />
-          <Text style={styles.reservedTitle}>Reserved for you, Hamza</Text>
+          <Feather name={isDonor ? 'package' : 'lock'} size={14} color="#FFFFFF" />
+          <Text style={styles.reservedTitle}>
+            {isDonor
+              ? activeRescue.status === 'claimed'
+                ? 'Claimed by a verified volunteer'
+                : 'Live for volunteer claims'
+              : `Reserved for you, ${firstName}`}
+          </Text>
         </View>
         <Text style={styles.reservedSubtext}>
-          This donation is assigned only to you. Other volunteers can no longer claim it.
+          {isDonor
+            ? activeRescue.status === 'claimed'
+              ? 'A volunteer courier has reserved this batch and is coordinating collection.'
+              : 'Your listing is visible to nearby volunteers. You will see pickup progress once claimed.'
+            : 'This donation is assigned only to you. Other volunteers can no longer claim it.'}
         </Text>
       </View>
 
@@ -163,45 +216,47 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
           </Text>
         </View>
 
-        <Text style={styles.cardTitle}>Barkat Catering</Text>
-        <Text style={styles.cardAddress}>24 Main Blvd, Gulberg III, Lahore</Text>
-        <Text style={styles.cardSubAddress}>Catering entrance · 1.2 km away</Text>
+        <Text style={styles.cardTitle}>{activeRescue.title}</Text>
+        <Text style={styles.cardAddress}>{activeRescue.pickupLocation}</Text>
+        <Text style={styles.cardSubAddress}>{activeRescue.pickupDistance} away</Text>
 
         <View style={styles.cardTimeRow}>
           <Ionicons name="time-outline" size={14} color={AmanahColors.amber} />
-          <Text style={styles.cardTimeText}>Collect by 20:00 · ETA 19:10</Text>
+          <Text style={styles.cardTimeText}>Collect by {activeRescue.collectDeadline}</Text>
         </View>
 
         {/* Contact Row */}
         <View style={styles.contactRow}>
           <View style={styles.contactInfo}>
-            <Text style={styles.contactName}>Ayesha Khan</Text>
-            <Text style={styles.contactRole}>Donor · Barkat Catering</Text>
+            <Text style={styles.contactName}>{activeRescue.donorName}</Text>
+            <Text style={styles.contactRole}>Donor</Text>
           </View>
           <View style={styles.actionButtonsGroup}>
             <TouchableOpacity
               activeOpacity={0.7}
-              onPress={() => handlePhoneCall('Ayesha Khan', '+92 300 1234567')}
+              onPress={() => handlePhoneCall(activeRescue.donorName, activeRescue.donorPhone || 'Unavailable')}
               style={styles.iconCircleButton}>
               <Ionicons name="call-outline" size={16} color={AmanahColors.primary} />
             </TouchableOpacity>
             <TouchableOpacity
               activeOpacity={0.7}
-              onPress={() => handleMessage('Ayesha Khan')}
+              onPress={() => handleMessage(activeRescue.donorName)}
               style={styles.iconCircleButton}>
               <Ionicons name="chatbubble-outline" size={16} color={AmanahColors.primary} />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Pickup directions button */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={handleDirections}
-          style={styles.directionsButton}>
-          <Text style={styles.directionsButtonText}>Open pickup directions</Text>
-          <Feather name="navigation" size={15} color={AmanahColors.primary} />
-        </TouchableOpacity>
+        {/* Pickup directions button (volunteer only) */}
+        {!isDonor && (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={handleDirections}
+            style={styles.directionsButton}>
+            <Text style={styles.directionsButtonText}>Open pickup directions</Text>
+            <Feather name="navigation" size={15} color={AmanahColors.primary} />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Step 2 Card: Delivery Rehmat Community Kitchen */}
@@ -221,15 +276,15 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
           </Text>
         </View>
 
-        <Text style={styles.cardTitle}>Rehmat Community Kitchen</Text>
+        <Text style={styles.cardTitle}>{activeRescue.receiverName}</Text>
 
         <View style={styles.verifiedTag}>
           <Ionicons name="checkmark-circle-outline" size={13} color={AmanahColors.primary} />
           <Text style={styles.verifiedTagText}>Verified organization</Text>
         </View>
 
-        <Text style={styles.cardAddress}>12 C Block, Model Town · 3.8 km onward</Text>
-        <Text style={styles.cardSubAddress}>Receiving 120 meals · Open until 21:00</Text>
+        <Text style={styles.cardAddress}>{activeRescue.receiverLocation}</Text>
+        <Text style={styles.cardSubAddress}>Receiving {activeRescue.servings} meals</Text>
 
         {/* Coordinator Contact Row */}
         <View style={styles.contactRow}>
@@ -266,43 +321,54 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
       </View>
 
       {/* Main Action CTA */}
-      {activeRescueStage === 'claimed' ? (
+      {isDonor ? (
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={handleCollection}
+          onPress={onBack}
           style={styles.mainActionButton}>
-          <Text style={styles.mainActionText}>Confirm food collected</Text>
-          <Feather name="check" size={18} color="#FFFFFF" />
-        </TouchableOpacity>
-      ) : activeRescueStage === 'collected' ? (
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={handleDelivery}
-          style={styles.mainActionButton}>
-          <Text style={styles.mainActionText}>Confirm food delivered</Text>
-          <Feather name="check-circle" size={18} color="#FFFFFF" />
+          <Text style={styles.mainActionText}>Back to Home</Text>
         </TouchableOpacity>
       ) : (
-        <View style={[styles.mainActionButton, { backgroundColor: AmanahColors.success }]}>
-          <Text style={styles.mainActionText}>Rescue Complete!</Text>
-          <Feather name="check-circle" size={18} color="#FFFFFF" />
-        </View>
+        <>
+          {activeRescueStage === 'claimed' ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleCollection}
+              style={styles.mainActionButton}>
+              <Text style={styles.mainActionText}>Confirm food collected</Text>
+              <Feather name="check" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : activeRescueStage === 'collected' ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleDelivery}
+              style={styles.mainActionButton}>
+              <Text style={styles.mainActionText}>Confirm food delivered</Text>
+              <Feather name="check-circle" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : (
+            <View style={[styles.mainActionButton, { backgroundColor: AmanahColors.success }]}>
+              <Text style={styles.mainActionText}>Rescue Complete!</Text>
+              <Feather name="check-circle" size={18} color="#FFFFFF" />
+            </View>
+          )}
+
+          {/* Footer Support Links */}
+          <View style={styles.footerLinksRow}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => Alert.alert('Report Issue', 'Contact Amanah courier dispatch hotline at 042-111-AMANAH')}>
+              <Text style={styles.footerLink}>Report an issue</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => Alert.alert('Cancel Claim', 'If you are unable to complete this rescue, we will re-open it for nearby volunteers.', [{ text: 'Keep Reservation' }, { text: 'Release Rescue', style: 'destructive', onPress: onBack }])}>
+              <Text style={styles.footerLink}>Can&apos;t collect?</Text>
+            </TouchableOpacity>
+          </View>
+        </>
       )}
-
-      {/* Footer Support Links */}
-      <View style={styles.footerLinksRow}>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => Alert.alert('Report Issue', 'Contact Amanah courier dispatch hotline at 042-111-AMANAH')}>
-          <Text style={styles.footerLink}>Report an issue</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => Alert.alert('Cancel Claim', 'If you are unable to complete this rescue, we will re-open it for nearby volunteers.', [{ text: 'Keep Reservation' }, { text: 'Release Rescue', style: 'destructive', onPress: onBack }])}>
-          <Text style={styles.footerLink}>Can&apos;t collect?</Text>
-        </TouchableOpacity>
-      </View>
     </ScrollView>
   );
 }

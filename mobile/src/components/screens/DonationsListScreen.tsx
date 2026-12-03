@@ -19,7 +19,11 @@ export function DonationsListScreen({
   onOpenDonate,
   onSelectRescue,
 }: DonationsListScreenProps) {
-  const { role, rescues, activeRescueId, activeRescueStage } = useApp();
+  const { role, rescues, myDonations, activeRescueId, activeRescueStage } = useApp();
+  const listItems =
+    role === 'donor'
+      ? myDonations
+      : rescues.filter((r) => r.status === 'claimed' || r.status === 'collected' || r.status === 'delivered');
 
   return (
     <ScrollView
@@ -29,11 +33,11 @@ export function DonationsListScreen({
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.title}>
-            {role === 'donor' ? 'Your Donations' : 'Rescue Log'}
+            {role === 'donor' ? 'My Donations' : 'Rescue Log'}
           </Text>
           <Text style={styles.subtitle}>
             {role === 'donor'
-              ? 'Past and active food surplus contributions'
+              ? 'Your posted surplus food contributions'
               : 'Claimed and completed surplus food pickups'}
           </Text>
         </View>
@@ -49,71 +53,89 @@ export function DonationsListScreen({
         )}
       </View>
 
-      {/* List items */}
-      {rescues.map((item) => {
-        const isCurrentActive = item.id === activeRescueId && item.status === 'claimed';
-        const displayStatus = isCurrentActive
-          ? activeRescueStage === 'delivered'
-            ? 'Delivered'
-            : activeRescueStage === 'collected'
-            ? 'In Transit'
-            : 'Claimed'
-          : item.status === 'claimed'
-          ? 'Claimed'
-          : item.status === 'expired'
-          ? 'Expired'
-          : 'Available';
+      {listItems.length === 0 ? (
+        <View style={styles.itemCard}>
+          <Text style={styles.itemTitle}>
+            {role === 'donor' ? 'No donations yet' : 'No claimed rescues yet'}
+          </Text>
+          <Text style={styles.itemSubtitle}>
+            {role === 'donor'
+              ? 'Share your first surplus meal listing and it will appear here.'
+              : 'Claim a nearby surplus rescue to track it here.'}
+          </Text>
+          {role === 'donor' && onOpenDonate && (
+            <TouchableOpacity activeOpacity={0.8} onPress={onOpenDonate} style={styles.addButton}>
+              <Feather name="plus" size={15} color="#FFFFFF" />
+              <Text style={styles.addButtonText}>Donate surplus food</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : (
+        listItems.map((item) => {
+          const isCurrentActive = item.id === activeRescueId && item.status === 'claimed';
+          const displayStatus = isCurrentActive
+            ? activeRescueStage === 'delivered'
+              ? 'Delivered'
+              : activeRescueStage === 'collected'
+              ? 'In Transit'
+              : 'Claimed'
+            : item.status === 'claimed'
+            ? 'Claimed'
+            : item.status === 'expired'
+            ? 'Expired'
+            : 'Available';
 
-        return (
-          <TouchableOpacity
-            key={item.id}
-            activeOpacity={0.85}
-            onPress={() => onSelectRescue && onSelectRescue(item)}
-            style={styles.itemCard}>
-            <View style={styles.itemTopRow}>
-              <View
-                style={[
-                  styles.statusTag,
-                  item.status === 'expired'
-                    ? styles.statusTagExpired
-                    : styles.statusTagActive,
-                ]}>
-                <Text
+          return (
+            <TouchableOpacity
+              key={item.id}
+              activeOpacity={0.85}
+              onPress={() => onSelectRescue && onSelectRescue(item)}
+              style={styles.itemCard}>
+              <View style={styles.itemTopRow}>
+                <View
                   style={[
-                    styles.statusTagText,
+                    styles.statusTag,
                     item.status === 'expired'
-                      ? styles.statusTagTextExpired
-                      : styles.statusTagTextActive,
+                      ? styles.statusTagExpired
+                      : styles.statusTagActive,
                   ]}>
-                  {displayStatus}
-                </Text>
-              </View>
-              <Text style={styles.itemId}>{item.id}</Text>
-            </View>
-
-            <Text style={styles.itemTitle}>{item.title}</Text>
-            <Text style={styles.itemSubtitle}>{item.subtitle}</Text>
-
-            <View style={styles.metaRow}>
-              <Ionicons name="location-outline" size={14} color={AmanahColors.textSecondary} />
-              <Text style={styles.metaText}>{item.pickupLocation}</Text>
-            </View>
-
-            <View style={styles.footerRow}>
-              <View style={styles.servingsPill}>
-                <MaterialCommunityIcons
-                  name="silverware-fork-knife"
-                  size={12}
-                  color={AmanahColors.primary}
-                />
-                <Text style={styles.servingsText}>{item.servings} portions</Text>
+                  <Text
+                    style={[
+                      styles.statusTagText,
+                      item.status === 'expired'
+                        ? styles.statusTagTextExpired
+                        : styles.statusTagTextActive,
+                    ]}>
+                    {displayStatus}
+                  </Text>
+                </View>
+                <Text style={styles.itemId}>{item.id}</Text>
               </View>
 
-              <Text style={styles.detailsLink}>View details →</Text>
-            </View>
-          </TouchableOpacity>
-        );
-      })}
+              <Text style={styles.itemTitle}>{item.title}</Text>
+              <Text style={styles.itemSubtitle}>{item.subtitle}</Text>
+
+              <View style={styles.metaRow}>
+                <Ionicons name="location-outline" size={14} color={AmanahColors.textSecondary} />
+                <Text style={styles.metaText}>{item.pickupLocation}</Text>
+              </View>
+
+              <View style={styles.footerRow}>
+                <View style={styles.servingsPill}>
+                  <MaterialCommunityIcons
+                    name="silverware-fork-knife"
+                    size={12}
+                    color={AmanahColors.primary}
+                  />
+                  <Text style={styles.servingsText}>{item.servings} portions</Text>
+                </View>
+
+                <Text style={styles.detailsLink}>View details →</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })
+      )}
     </ScrollView>
   );
 }
