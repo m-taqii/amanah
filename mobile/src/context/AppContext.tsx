@@ -1,10 +1,13 @@
-import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { getDonations, updateDonationStatus } from '@/lib/api';
+
 export type UserRole = 'donor' | 'volunteer';
 export type RescueStage = 'claimed' | 'collected' | 'delivered';
 
 export interface RescueItem {
   id: string;
+  dbId?: number;
   title: string;
   subtitle: string;
   servings: number;
@@ -37,7 +40,9 @@ interface AppContextType {
   rescues: RescueItem[];
   activeRescueId: string;
   activeRescueStage: RescueStage;
-  claimRescue: (id: string) => void;
+  isLoadingDonations: boolean;
+  refreshDonations: () => Promise<void>;
+  claimRescue: (id: string) => Promise<void>;
   confirmCollected: () => void;
   confirmDelivered: () => void;
   addDonation: (donation: Partial<RescueItem>) => void;
@@ -97,30 +102,80 @@ const defaultRescues: RescueItem[] = [
     status: 'available',
     imageUri: require('@/assets/images/bread_daal.jpg'),
   },
-  {
-    id: 'AM-0126',
-    title: '25 university lunch boxes',
-    subtitle: 'LUMS Cafeteria · DHA Phase 5',
-    servings: 25,
-    category: 'Cooked meals',
-    pickupLocation: 'Opposite Student Center, LUMS, Lahore',
-    pickupDistance: '6.5 km',
-    vehicleReq: 'Bike or Car',
-    preparedTime: 'Today, 13:00',
-    collectDeadline: 'Expired at 18:00',
-    timeLeft: 'Expired',
-    storageNotes: 'Chilled sandwiches and wraps',
-    dietaryNotes: 'Packaged cold cuts and fruit.',
-    donorName: 'Cafeteria Admin',
-    donorPhone: '+92 42 35608000',
-    receiverName: 'Al-Khidmat Relief',
-    receiverLocation: 'DHA Phase 3, Lahore',
-    receiverContact: 'Usman Ghani',
-    receiverPhone: '+92 311 2233445',
-    receiverMaxCapacity: 'Capacity confirmed for 25 meals.',
-    status: 'expired',
-  },
 ];
+
+function formatTimeShort(dateInput?: string | Date): string {
+  if (!dateInput) return 'Today';
+  const date = new Date(dateInput);
+  if (isNaN(date.getTime())) return 'Today';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDeadline(dateInput?: string | Date): { label: string; timeLeft: string; isPast: boolean } {
+  if (!dateInput) {
+    return { label: 'Today', timeLeft: 'Flexible pickup', isPast: false };
+  }
+  const deadline = new Date(dateInput);
+  if (isNaN(deadline.getTime())) {
+    return { label: 'Today', timeLeft: 'Flexible pickup', isPast: false };
+  }
+
+  const diffMs = deadline.getTime() - Date.now();
+  const timeStr = deadline.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const isToday = deadline.toDateString() === new Date().toDateString();
+  const dayLabel = isToday
+    ? `Today, ${timeStr}`
+    : `${deadline.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${timeStr}`;
+
+  if (diffMs <= 0) {
+    return { label: dayLabel, timeLeft: 'Expired', isPast: true };
+  }
+
+  const diffMins = Math.round(diffMs / 60000);
+  const timeLeft =
+    diffMins < 60
+      ? `${diffMins} min left · by ${timeStr}`
+      : `${Math.floor(diffMins / 60)}h ${diffMins % 60}m left · by ${timeStr}`;
+
+  return { label: dayLabel, timeLeft, isPast: false };
+}
+
+function mapApiDonationToRescue(d: any): RescueItem {
+  const { label, timeLeft, isPast } = formatDeadline(d.collectBy);
+  const servings = Number(d.amount) || 0;
+  const resolvedStatus: RescueItem['status'] =
+    d.status === 'expired' || (d.status === 'available' && isPast)
+      ? 'expired'
+      : d.status === 'claimed'
+      ? 'claimed'
+      : 'available';
+
+  return {
+    id: `AM-${String(d.id).padStart(4, '0')}`,
+    dbId: d.id,
+    title: d.title || 'Surplus Food Donation',
+    subtitle: `${d.donorName || 'Verified Donor'} · ${servings} servings`,
+    servings,
+    category: 'Cooked meals',
+    pickupLocation: d.donorAddress || 'Lahore, Pakistan',
+    pickupDistance: 'Nearby',
+    vehicleReq: servings >= 50 ? 'Car needed' : 'Bike or Car',
+    preparedTime: formatTimeShort(d.createdAt),
+    collectDeadline: label,
+    timeLeft,
+    storageNotes: d.notes || 'Standard food-safe packaging.',
+    dietaryNotes: d.notes || 'Freshly prepared surplus food.',
+    donorName: d.donorName || 'Amanah Donor',
+    donorPhone: d.donorPhone || '+92 300 0000000',
+    receiverName: 'Rehmat Community Kitchen',
+    receiverLocation: 'Lahore Distribution Partner',
+    receiverContact: 'Coordinator Desk',
+    receiverPhone: '+92 321 9876543',
+    receiverMaxCapacity: `Capacity verified for ${servings} meals.`,
+    status: resolvedStatus,
+    imageUri: d.imageUrl ? { uri: d.imageUrl } : require('@/assets/images/biryani_trays.jpg'),
+  };
+}
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -133,6 +188,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [userToken, setUserToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoadingDonations, setIsLoadingDonations] = useState<boolean>(false);
+
+  const refreshDonations = useCallback(async () => {
+    setIsLoadingDonations(true);
+    try {
+      const res = await getDonations();
+      if (Array.isArray(res?.donations) && res.donations.length > 0) {
+        const mapped = res.donations.map(mapApiDonationToRescue);
+        setRescues(mapped);
+        const firstClaimedOrAvailable =
+          mapped.find((r: RescueItem) => r.status === 'claimed') || mapped[0];
+        if (firstClaimedOrAvailable) {
+          setActiveRescueId(firstClaimedOrAvailable.id);
+        }
+      }
+    } catch (error) {
+      console.error('Error refreshing donations:', error);
+    } finally {
+      setIsLoadingDonations(false);
+    }
+  }, []);
 
   useEffect(() => {
     async function loadStoredAuth() {
@@ -166,6 +242,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loadStoredAuth();
   }, []);
 
+  useEffect(() => {
+    if (!userToken) return;
+    let active = true;
+    getDonations()
+      .then((res) => {
+        if (!active) return;
+        if (Array.isArray(res?.donations) && res.donations.length > 0) {
+          const mapped = res.donations.map(mapApiDonationToRescue);
+          setRescues(mapped);
+          const firstClaimedOrAvailable =
+            mapped.find((r: RescueItem) => r.status === 'claimed') || mapped[0];
+          if (firstClaimedOrAvailable) {
+            setActiveRescueId(firstClaimedOrAvailable.id);
+          }
+        }
+      })
+      .catch((error) => {
+        console.error('Error loading donations:', error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userToken]);
+
   const handleSetRole = (newRole: UserRole) => {
     setRoleState(newRole);
     setActiveTab(newRole === 'donor' ? 'home' : 'nearby');
@@ -190,6 +290,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const logout = async () => {
     setUserToken(null);
     setCurrentUser(null);
+    setRescues(defaultRescues);
     await Promise.all([
       SecureStore.deleteItemAsync('userToken'),
       SecureStore.deleteItemAsync('userRole'),
@@ -206,7 +307,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const claimRescue = (id: string) => {
+  const claimRescue = async (id: string) => {
+    const target = rescues.find((r) => r.id === id);
+    if (target?.dbId) {
+      await updateDonationStatus(target.dbId, 'claimed');
+    }
+
     setRescues((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: 'claimed' } : r))
     );
@@ -229,32 +335,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const addDonation = (donation: Partial<RescueItem>) => {
-    const newId = `AM-0${Math.floor(130 + Math.random() * 800)}`;
+    const newId = donation.id || `AM-0${Math.floor(130 + Math.random() * 800)}`;
     const newItem: RescueItem = {
       id: newId,
+      dbId: donation.dbId,
       title: donation.title || 'Surplus Meal Portions',
-      subtitle: `${donation.donorName || 'Barkat Catering'} · Surplus donation`,
+      subtitle: `${donation.donorName || currentUser?.name || 'Donor'} · ${donation.servings || 50} servings`,
       servings: donation.servings || 50,
       category: donation.category || 'Cooked meals',
-      pickupLocation: donation.pickupLocation || 'Gulberg III, Lahore',
-      pickupDistance: '1.2 km',
-      vehicleReq: 'Car needed',
-      preparedTime: donation.preparedTime || 'Today, 17:30',
+      pickupLocation: donation.pickupLocation || currentUser?.address || 'Gulberg III, Lahore',
+      pickupDistance: 'Nearby',
+      vehicleReq: (donation.servings || 50) >= 50 ? 'Car needed' : 'Bike or Car',
+      preparedTime: donation.preparedTime || 'Just now',
       collectDeadline: donation.collectDeadline || 'Today, 20:00',
-      timeLeft: '75 min left',
+      timeLeft: donation.timeLeft || 'Active now',
       storageNotes: donation.storageNotes || 'Hot-held in covered warmers.',
       dietaryNotes: donation.dietaryNotes || 'Untouched, packaged food.',
-      donorName: donation.donorName || 'Ayesha Khan',
-      donorPhone: '+92 300 1234567',
+      donorName: donation.donorName || currentUser?.name || 'Amanah Donor',
+      donorPhone: donation.donorPhone || currentUser?.phone || '+92 300 0000000',
       receiverName: 'Rehmat Community Kitchen',
       receiverLocation: '12 C Block, Model Town',
       receiverContact: 'Sana Ahmed',
       receiverPhone: '+92 321 9876543',
       receiverMaxCapacity: 'Capacity verified for community distribution.',
       status: 'available',
-      imageUri: require('@/assets/images/biryani_trays.jpg'),
+      imageUri: donation.imageUri || require('@/assets/images/biryani_trays.jpg'),
     };
     setRescues((prev) => [newItem, ...prev]);
+    setActiveRescueId(newId);
   };
 
   return (
@@ -268,6 +376,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         rescues,
         activeRescueId,
         activeRescueStage,
+        isLoadingDonations,
+        refreshDonations,
         claimRescue,
         confirmCollected,
         confirmDelivered,
