@@ -13,10 +13,11 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
-import { useApp } from '@/context/AppContext';
-import { createDonation } from '@/lib/api';
+import { useApp, RescueItem } from '@/context/AppContext';
+import { createDonation, updateDonation } from '@/lib/api';
 
 interface ShareSurplusScreenProps {
+  editingDonation?: RescueItem | null;
   onBack: () => void;
   onSubmitSuccess: () => void;
 }
@@ -61,21 +62,28 @@ function parseCollectByToIso(input: string): string | null {
   return null;
 }
 
-export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScreenProps) {
+export function ShareSurplusScreen({
+  editingDonation,
+  onBack,
+  onSubmitSuccess,
+}: ShareSurplusScreenProps) {
   const { refreshDonations, currentUser } = useApp();
+  const isEditing = Boolean(editingDonation);
 
-  const [title, setTitle] = useState('Untouched chicken biryani meals');
+  const [title, setTitle] = useState(editingDonation?.title || '');
   const [category] = useState('Cooked meals');
-  const [servings, setServings] = useState('120');
+  const [servings, setServings] = useState(
+    editingDonation ? String(editingDonation.servings) : ''
+  );
   const [location, setLocation] = useState(
-    currentUser?.address || 'Barkat Catering, 24 Main Blvd, Gulberg III, Lahore'
+    editingDonation?.pickupLocation || currentUser?.address || ''
   );
-  const [preparedAt, setPreparedAt] = useState('Today, 17:30');
-  const [collectBy, setCollectBy] = useState(() => getDefaultDeadlineLabel(2));
+  const [preparedAt, setPreparedAt] = useState(editingDonation?.preparedTime || 'Just now');
+  const [collectBy, setCollectBy] = useState(() =>
+    editingDonation?.collectDeadline || getDefaultDeadlineLabel(2)
+  );
   const [storage] = useState('Hot-held in covered catering warmers');
-  const [notes, setNotes] = useState(
-    'Untouched, individually packed. Contains dairy. Bring a car; 6 insulated crates provided.'
-  );
+  const [notes, setNotes] = useState(editingDonation?.dietaryNotes || '');
   const [agreed, setAgreed] = useState(true);
   const [selectedImage, setSelectedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -130,7 +138,7 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
       Alert.alert('Agreement required', 'Please confirm the details are accurate before submitting.');
       return;
     }
-    if (!selectedImage) {
+    if (!selectedImage && !isEditing) {
       Alert.alert('Food photo required', 'Please select or take a photo of the food before posting.');
       return;
     }
@@ -145,7 +153,14 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
       return;
     }
 
-    const collectByIso = parseCollectByToIso(collectBy);
+    if (!location.trim()) {
+      Alert.alert('Pickup location required', 'Please enter the pickup address.');
+      return;
+    }
+
+    const collectByIso =
+      parseCollectByToIso(collectBy) ||
+      (isEditing ? editingDonation?.collectByIso || null : null);
     if (!collectByIso) {
       Alert.alert(
         'Invalid deadline',
@@ -157,35 +172,46 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
     setIsSubmitting(true);
     try {
       const formData = new FormData();
-      const uri = selectedImage.uri;
-      const ext = uri.split('.').pop()?.toLowerCase() || 'jpg';
-      const fileName = selectedImage.fileName || `food_${Date.now()}.${ext}`;
-      const mimeType = selectedImage.mimeType || `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+      if (selectedImage) {
+        const uri = selectedImage.uri;
+        const ext = uri.split('.').pop()?.toLowerCase() || 'jpg';
+        const fileName = selectedImage.fileName || `food_${Date.now()}.${ext}`;
+        const mimeType = selectedImage.mimeType || `image/${ext === 'jpg' ? 'jpeg' : ext}`;
 
-      formData.append('image', {
-        uri,
-        name: fileName,
-        type: mimeType,
-      } as any);
+        formData.append('image', {
+          uri,
+          name: fileName,
+          type: mimeType,
+        } as any);
+      }
+
       formData.append('title', title.trim());
       formData.append('amount', String(parsedAmount));
+      formData.append('pickupLocation', location.trim());
       formData.append('collectBy', collectByIso);
       formData.append('notes', notes.trim());
-      formData.append('status', 'available');
 
-      await createDonation(formData);
+      if (isEditing && editingDonation?.dbId) {
+        await updateDonation(editingDonation.dbId, formData);
+      } else {
+        formData.append('status', 'available');
+        await createDonation(formData);
+      }
+
       await refreshDonations();
 
       Alert.alert(
-        'Donation Posted!',
-        'Your surplus listing and photo have been uploaded and broadcast to nearby volunteers.',
-        [{ text: 'View Status', onPress: onSubmitSuccess }]
+        isEditing ? 'Donation Updated!' : 'Donation Posted!',
+        isEditing
+          ? 'Your donation details have been updated.'
+          : 'Your surplus listing and photo have been uploaded and broadcast to nearby volunteers.',
+        [{ text: isEditing ? 'Done' : 'View Status', onPress: onSubmitSuccess }]
       );
     } catch (error: any) {
       const message =
         error?.response?.data?.message ||
         error?.message ||
-        'Could not post your donation. Please try again.';
+        'Could not save your donation. Please try again.';
       Alert.alert('Submission Failed', message);
     } finally {
       setIsSubmitting(false);
@@ -198,9 +224,13 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
       contentContainerStyle={styles.contentContainer}
       showsVerticalScrollIndicator={false}>
       {/* Title & Subtitle */}
-      <Text style={styles.screenTitle}>Share your surplus</Text>
+      <Text style={styles.screenTitle}>
+        {isEditing ? 'Edit donation' : 'Share your surplus'}
+      </Text>
       <Text style={styles.screenSubtitle}>
-        A few details help the right people collect it in time.
+        {isEditing
+          ? 'Update the food details, pickup address, or collection deadline.'
+          : 'A few details help the right people collect it in time.'}
       </Text>
 
       {/* Stepper badge */}
@@ -208,7 +238,9 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
         <View style={styles.stepBadgeActive}>
           <Text style={styles.stepBadgeText}>1. Food & collection</Text>
         </View>
-        <Text style={styles.nextStepText}>Next: upload & broadcast</Text>
+        <Text style={styles.nextStepText}>
+          {isEditing ? 'Save changes anytime' : 'Next: upload & broadcast'}
+        </Text>
       </View>
 
       {/* Photo Container */}
@@ -218,7 +250,7 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
             source={
               selectedImage
                 ? { uri: selectedImage.uri }
-                : require('@/assets/images/biryani_trays.jpg')
+                : editingDonation?.imageUri || require('@/assets/images/biryani_trays.jpg')
             }
             style={styles.photo}
             resizeMode="cover"
@@ -227,12 +259,14 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
         <View style={styles.photoMetaRow}>
           <Text style={styles.photoMetaText}>
             {selectedImage
-              ? 'Photo selected · ready to upload'
-              : 'Tap photo or Change to attach a real food photo'}
+              ? 'New photo selected · ready to upload'
+              : isEditing
+              ? 'Current food photo · tap to replace (optional)'
+              : 'Tap photo or Select photo to attach a real food photo'}
           </Text>
           <TouchableOpacity activeOpacity={0.7} onPress={handleChoosePhoto}>
             <Text style={styles.changePhotoText}>
-              {selectedImage ? 'Change' : 'Select photo'}
+              {selectedImage || isEditing ? 'Change' : 'Select photo'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -407,7 +441,9 @@ export function ShareSurplusScreen({ onBack, onSubmitSuccess }: ShareSurplusScre
           <ActivityIndicator color="#FFFFFF" />
         ) : (
           <>
-            <Text style={styles.submitButtonText}>Post donation</Text>
+            <Text style={styles.submitButtonText}>
+              {isEditing ? 'Save changes' : 'Post donation'}
+            </Text>
             <Feather name="arrow-right" size={18} color="#FFFFFF" />
           </>
         )}

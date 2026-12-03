@@ -18,15 +18,17 @@ import { LoginScreen } from '@/components/screens/LoginScreen';
 import { RegisterScreen } from '@/components/screens/RegisterScreen';
 
 export default function AppMainScreen() {
-  const { role, activeTab, setActiveTab, rescues, userToken, isLoading } = useApp();
+  const { role, activeTab, setActiveTab, userToken, isLoading } = useApp();
 
   // Auth screen toggle (login vs register)
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
 
   // Sub-navigation state within tabs
-  const [donorSubScreen, setDonorSubScreen] = useState<'share' | 'activeRescue' | null>(null);
+  const [donorSubScreen, setDonorSubScreen] = useState<
+    'share' | 'edit' | 'details' | 'activeRescue' | null
+  >(null);
   const [volunteerSubScreen, setVolunteerSubScreen] = useState<'details' | 'activeRescue' | null>(null);
-  const [selectedRescue, setSelectedRescue] = useState<RescueItem>(rescues[0]);
+  const [selectedRescue, setSelectedRescue] = useState<RescueItem | null>(null);
 
   // Determine back navigation configuration
   let backTitle: string | undefined;
@@ -48,6 +50,12 @@ export default function AppMainScreen() {
   if (role === 'donor') {
     if (donorSubScreen === 'share') {
       backTitle = 'Home';
+      onBack = () => setDonorSubScreen(null);
+    } else if (donorSubScreen === 'edit') {
+      backTitle = 'Details';
+      onBack = () => setDonorSubScreen('details');
+    } else if (donorSubScreen === 'details') {
+      backTitle = 'My donations';
       onBack = () => setDonorSubScreen(null);
     } else if (donorSubScreen === 'activeRescue') {
       backTitle = 'Home';
@@ -81,6 +89,35 @@ export default function AppMainScreen() {
           />
         );
       }
+      if (donorSubScreen === 'edit' && selectedRescue) {
+        return (
+          <ShareSurplusScreen
+            editingDonation={selectedRescue}
+            onBack={() => setDonorSubScreen('details')}
+            onSubmitSuccess={() => {
+              setSelectedRescue(null);
+              setDonorSubScreen(null);
+            }}
+          />
+        );
+      }
+      if (donorSubScreen === 'details' && selectedRescue) {
+        return (
+          <RescueDetailsScreen
+            rescue={selectedRescue}
+            onBack={() => setDonorSubScreen(null)}
+            onClaimSuccess={() => setDonorSubScreen('activeRescue')}
+            onEdit={(rescue) => {
+              setSelectedRescue(rescue);
+              setDonorSubScreen('edit');
+            }}
+            onDeleted={() => {
+              setSelectedRescue(null);
+              setDonorSubScreen(null);
+            }}
+          />
+        );
+      }
       if (donorSubScreen === 'activeRescue') {
         return <ActiveRescueScreen onBack={() => setDonorSubScreen(null)} />;
       }
@@ -88,7 +125,10 @@ export default function AppMainScreen() {
         return (
           <DonationsListScreen
             onOpenDonate={() => setDonorSubScreen('share')}
-            onSelectRescue={() => setDonorSubScreen('activeRescue')}
+            onSelectRescue={(rescue) => {
+              setSelectedRescue(rescue);
+              setDonorSubScreen('details');
+            }}
           />
         );
       }
@@ -108,7 +148,7 @@ export default function AppMainScreen() {
     }
 
     // Volunteer Mode
-    if (volunteerSubScreen === 'details') {
+    if (volunteerSubScreen === 'details' && selectedRescue) {
       return (
         <RescueDetailsScreen
           rescue={selectedRescue}

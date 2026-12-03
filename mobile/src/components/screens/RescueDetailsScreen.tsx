@@ -9,7 +9,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp, RescueItem } from '@/context/AppContext';
 
@@ -17,15 +17,56 @@ interface RescueDetailsScreenProps {
   rescue: RescueItem;
   onBack: () => void;
   onClaimSuccess: () => void;
+  onEdit?: (rescue: RescueItem) => void;
+  onDeleted?: () => void;
 }
 
 export function RescueDetailsScreen({
   rescue,
   onBack,
   onClaimSuccess,
+  onEdit,
+  onDeleted,
 }: RescueDetailsScreenProps) {
-  const { claimRescue } = useApp();
+  const { claimRescue, deleteDonationItem, role } = useApp();
+  const isDonor = role === 'donor';
   const [isClaiming, setIsClaiming] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleDelete = () => {
+    if (isDeleting) return;
+    Alert.alert(
+      'Delete Donation',
+      'Are you sure you want to delete this donation permanently?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeleting(true);
+            try {
+              await deleteDonationItem(rescue.id);
+              Alert.alert('Deleted', 'Your donation has been removed.');
+              if (onDeleted) {
+                onDeleted();
+              } else {
+                onBack();
+              }
+            } catch (error: any) {
+              const msg =
+                error?.response?.data?.message ||
+                error?.message ||
+                'Could not delete donation. Please try again.';
+              Alert.alert('Delete Failed', msg);
+            } finally {
+              setIsDeleting(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const handleClaim = async () => {
     if (isClaiming) return;
@@ -66,9 +107,13 @@ export function RescueDetailsScreen({
           <Ionicons name="cube-outline" size={13} color={AmanahColors.primary} />
           <Text style={styles.availableBadgeText}>
             {rescue.status === 'claimed'
-              ? 'Already claimed'
+              ? isDonor
+                ? 'Claimed by volunteer'
+                : 'Already claimed'
               : rescue.status === 'expired'
               ? 'Expired'
+              : isDonor
+              ? 'Listed · Available'
               : 'Available to claim'}
           </Text>
         </View>
@@ -121,8 +166,12 @@ export function RescueDetailsScreen({
         {/* Donor Contact Preview Row */}
         <View style={styles.logisticsItem}>
           <View style={styles.logisticsItemContent}>
-            <Text style={styles.logisticsItemTitle}>{rescue.donorName} - Donor contact</Text>
-            <Text style={styles.logisticsItemText}>Coordinate access after claiming</Text>
+            <Text style={styles.logisticsItemTitle}>
+              {isDonor ? `${rescue.donorName} (You)` : `${rescue.donorName} - Donor contact`}
+            </Text>
+            <Text style={styles.logisticsItemText}>
+              {isDonor ? 'Pickup contact shown to volunteer' : 'Coordinate access after claiming'}
+            </Text>
           </View>
           <View style={styles.chatIconPlaceholder}>
             <Ionicons name="chatbubble-outline" size={16} color={AmanahColors.textMuted} />
@@ -186,29 +235,87 @@ export function RescueDetailsScreen({
       </View>
 
       {/* Big Action CTA */}
-      <TouchableOpacity
-        activeOpacity={0.85}
-        disabled={isClaiming || rescue.status !== 'available'}
-        onPress={handleClaim}
-        style={[
-          styles.claimButton,
-          (isClaiming || rescue.status !== 'available') && { opacity: 0.6 },
-        ]}>
-        {isClaiming ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <>
-            <Text style={styles.claimButtonText}>
-              {rescue.status === 'available' ? 'Claim this rescue' : `Status: ${rescue.status}`}
-            </Text>
-            <MaterialCommunityIcons name="handshake-outline" size={18} color="#FFFFFF" />
-          </>
-        )}
-      </TouchableOpacity>
+      {isDonor ? (
+        <>
+          <View style={styles.donorActionsRow}>
+            {onEdit && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={isDeleting}
+                onPress={() => onEdit(rescue)}
+                style={styles.editButton}>
+                <Feather name="edit-2" size={16} color={AmanahColors.primary} />
+                <Text style={styles.editButtonText}>Edit donation</Text>
+              </TouchableOpacity>
+            )}
 
-      <Text style={styles.claimDisclaimer}>
-        Claiming reserves this donation for you only. Unclaimed listings close automatically at 20:00.
-      </Text>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={isDeleting}
+              onPress={handleDelete}
+              style={[styles.deleteButton, isDeleting && { opacity: 0.6 }]}>
+              {isDeleting ? (
+                <ActivityIndicator color="#DC2626" size="small" />
+              ) : (
+                <>
+                  <Feather name="trash-2" size={16} color="#DC2626" />
+                  <Text style={styles.deleteButtonText}>Delete</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {rescue.status === 'claimed' ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={onClaimSuccess}
+              style={styles.claimButton}>
+              <Text style={styles.claimButtonText}>Track pickup status</Text>
+              <MaterialCommunityIcons name="routes" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={onBack}
+              style={styles.claimButton}>
+              <Text style={styles.claimButtonText}>Back to My donations</Text>
+            </TouchableOpacity>
+          )}
+          <Text style={styles.claimDisclaimer}>
+            {rescue.status === 'claimed'
+              ? 'A verified volunteer has claimed this donation for pickup.'
+              : rescue.status === 'expired'
+              ? 'This listing passed its collection deadline.'
+              : 'Visible to nearby volunteers until claimed or expired.'}
+          </Text>
+        </>
+      ) : (
+        <>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={isClaiming || rescue.status !== 'available'}
+            onPress={handleClaim}
+            style={[
+              styles.claimButton,
+              (isClaiming || rescue.status !== 'available') && { opacity: 0.6 },
+            ]}>
+            {isClaiming ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Text style={styles.claimButtonText}>
+                  {rescue.status === 'available' ? 'Claim this rescue' : `Status: ${rescue.status}`}
+                </Text>
+                <MaterialCommunityIcons name="handshake-outline" size={18} color="#FFFFFF" />
+              </>
+            )}
+          </TouchableOpacity>
+
+          <Text style={styles.claimDisclaimer}>
+            Claiming reserves this donation for you only. Unclaimed listings close automatically at {rescue.collectDeadline}.
+          </Text>
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -442,5 +549,40 @@ const styles = StyleSheet.create({
     color: AmanahColors.textMuted,
     textAlign: 'center',
     lineHeight: 15,
+  },
+  donorActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10,
+  },
+  editButton: {
+    flex: 1,
+    backgroundColor: AmanahColors.primaryLight,
+    borderRadius: Radius.lg,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  editButtonText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: AmanahColors.primary,
+  },
+  deleteButton: {
+    flex: 1,
+    backgroundColor: '#FEE2E2',
+    borderRadius: Radius.lg,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  deleteButtonText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#DC2626',
   },
 });
