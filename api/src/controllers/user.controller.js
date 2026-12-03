@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken"
-import { createUser, findUserByEmail, findUserByPhone } from "../repositories/user.repo.js";
+import { createUser, findUserByEmail, findUserById, findUserByPhone } from "../repositories/user.repo.js";
 
 export async function register(req, res) {
   const { name, email, password, phone, address, role, profilePicture } = req.body;
