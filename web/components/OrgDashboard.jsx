@@ -25,6 +25,18 @@ function formatDateTime(value) {
   });
 }
 
+function getCollectByTimestamp(value) {
+  const ms = value ? new Date(value).getTime() : NaN;
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+}
+
+function isExpiringUrgently(value, windowMinutes = 90) {
+  const ms = value ? new Date(value).getTime() : NaN;
+  if (!Number.isFinite(ms)) return false;
+  const remaining = ms - Date.now();
+  return remaining > 0 && remaining <= windowMinutes * 60 * 1000;
+}
+
 export function OrgDashboard({ initialOrg, onLogout }) {
   const [org, setOrg] = useState(initialOrg);
   const [activeTab, setActiveTab] = useState("volunteers");
@@ -67,7 +79,10 @@ export function OrgDashboard({ initialOrg, onLogout }) {
       const allList = Array.isArray(allDonationsRes?.donations)
         ? allDonationsRes.donations
         : [];
-      setAvailableSurplus(allList.filter((d) => d.status === "available"));
+      const sortedSurplus = allList
+        .filter((d) => d.status === "available" && getCollectByTimestamp(d.collectBy) > Date.now())
+        .sort((a, b) => getCollectByTimestamp(a.collectBy) - getCollectByTimestamp(b.collectBy));
+      setAvailableSurplus(sortedSurplus);
     },
     []
   );
@@ -652,7 +667,7 @@ export function OrgDashboard({ initialOrg, onLogout }) {
               Available Food Surplus Feed
             </h2>
             <p className="mt-1 text-xs text-[#5C6D63]">
-              Live listings from food donors currently open for your volunteers to claim in the mobile app.
+              Sorted by soonest expiry deadline so the most urgent surplus for volunteers appears first.
             </p>
 
             {availableSurplus.length === 0 ? (
@@ -682,9 +697,16 @@ export function OrgDashboard({ initialOrg, onLogout }) {
                         <h3 className="truncate text-sm font-bold text-[#192621]">
                           {item.title}
                         </h3>
-                        <span className="shrink-0 rounded-full bg-[#E5F4EC] px-2.5 py-0.5 text-[11px] font-bold text-[#207A51]">
-                          {item.amount} meals
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {isExpiringUrgently(item.collectBy) && (
+                            <span className="rounded-full bg-[#FEF2E2] px-2 py-0.5 text-[10px] font-bold text-[#B5681E]">
+                              Expiring soon
+                            </span>
+                          )}
+                          <span className="rounded-full bg-[#E5F4EC] px-2.5 py-0.5 text-[11px] font-bold text-[#207A51]">
+                            {item.amount} meals
+                          </span>
+                        </div>
                       </div>
                       <p className="mt-1 text-xs text-[#5C6D63]">
                         Donor: {item.donorName || "Donor"}
