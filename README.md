@@ -1,134 +1,155 @@
 # Amanah — Good food. A shared trust.
 
-**Amanah** is a mobile-first food surplus rescue platform built for **Lahore, Pakistan**. It connects food donors (restaurants, households, bakeries) with volunteer couriers who claim and deliver surplus food to those who need it — reducing waste and building community trust.
+**Amanah** is a surplus food rescue platform built for **Lahore, Pakistan**, connecting **Food Donors** (restaurants, caterers, event venues, households) with **Verified Welfare Organizations** and their **Field Volunteers** so surplus meals reach families instead of landfills.
 
 ---
 
-## ✨ Features
+## Platform Architecture
 
-### 🍱 Food Donor
-- Register and log in securely (JWT)
-- Post surplus food listings with photo, quantity, and pickup details
-- Track donation history and delivery status
-- View impact statistics
+Amanah runs as a **three-app monorepo**:
 
-### 🚴 Volunteer Courier
-- Browse nearby rescue listings on a live feed
-- Claim a rescue and track it through delivery stages
-- Mark rescues as picked up and delivered
-- View personal impact history
+| App | Folder | Audience | Purpose |
+|---|---|---|---|
+| **Backend REST API** | [`api/`](./api/README.md) | Mobile & Web | Express v5 + Drizzle ORM + PostgreSQL API, JWT auth, and ImageKit CDN uploads |
+| **Mobile App** | `mobile/` | **Donors** & **Volunteers** | Donors register, sign in, and post/edit/delete food surplus with photos; Volunteers log in to browse & claim available food |
+| **Organization Web Portal** | `web/` | **Welfare Organizations** | Next.js 16 dashboard where organizations register, verify, create/suspend/remove volunteer accounts, and monitor claimed & available food |
+
+```mermaid
+flowchart TD
+    subgraph Mobile["Mobile App (Expo React Native)"]
+        DUI["Donor Flow\nRegister · Login · Post/Edit/Delete Surplus"]
+        VUI["Volunteer Flow\nLogin Only · Browse & Claim Surplus"]
+    end
+
+    subgraph Web["Organization Web Portal (Next.js 16)"]
+        OUI["Organization Dashboard\nRegister · Verify Org · Create/Manage Volunteers · View Claims"]
+    end
+
+    subgraph Backend["Express v5 API (Port 5000)"]
+        ROUTES["/donors · /volunteers · /organizations · /donations"]
+        MW["auth.middleware.js · upload.middleware.js (Multer 5 MB)"]
+        REPO["Drizzle ORM Repositories"]
+        IKSVC["ImageKit Upload Service"]
+    end
+
+    subgraph Data["PostgreSQL & Media CDN"]
+        PG[("PostgreSQL\ndonors · organizations · volunteers · donations")]
+        IK["ImageKit CDN"]
+    end
+
+    DUI -->|JWT + FormData/JSON| ROUTES
+    VUI -->|JWT + JSON| ROUTES
+    OUI -->|JWT + JSON| ROUTES
+    ROUTES --> MW --> REPO --> PG
+    MW --> IKSVC --> IK
+```
 
 ---
 
-## 🛠 Tech Stack
+## Key Features
+
+### Mobile App (`mobile/`)
+- **Food Donors (`donor`):**
+  - Register & log in securely using email or phone (`POST /donors/register`, `POST /donors/login`).
+  - Post surplus food listings with camera/gallery photos (`expo-image-picker`), serving count, pickup address, collection deadline presets (`+2h`, `+4h`, `+6h`), and dietary/handling notes.
+  - Manage listings in the **My donations** tab — view details, edit info/photo, or delete listings.
+  - Edit donor account profile (`name`, `phone`, `address`) and track contribution impact.
+- **Organization Volunteers (`volunteer`):**
+  - **Login-only on mobile** using credentials issued by their organization from the web dashboard (no public volunteer self-registration).
+  - Browse currently available food surplus with pickup addresses and deadlines.
+  - Claim available donations for their distributing organization (`PATCH /donations/:id`) and confirm collection & community distribution.
+  - Pending/suspended volunteers are blocked from claiming until activated by their organization.
+
+### Organization Web Dashboard (`web/`)
+- Register and sign in as a welfare organization (`POST /organizations/register`, `POST /organizations/login`).
+- Complete organization verification (`PATCH /organizations/:id/verify`).
+- **Issue & manage volunteer accounts** (`POST /volunteers/register`, `GET /volunteers`, `PATCH /volunteers/:id/verify`, `DELETE /volunteers/:id`) so volunteers can immediately log in on the mobile app.
+- Monitor **Claimed Donations** across the organization and inspect the live **Available Surplus** feed.
+- Edit organization details (`name`, `phone`, `address`, `registrationNumber`).
+
+---
+
+## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| **Mobile** | React Native 0.88 · Expo ~58 · expo-router · TypeScript |
-| **State / Storage** | React Context API · expo-secure-store |
-| **HTTP Client** | Axios |
-| **Backend** | Node.js (ESM) · Express v5 |
-| **ORM** | Drizzle ORM |
-| **Database** | PostgreSQL (`pg`) |
-| **Auth** | JSON Web Tokens (bcrypt) |
-| **Image Upload** | Multer (memory) → ImageKit CDN |
-| **Icons** | @expo/vector-icons (Ionicons, Feather, MaterialCommunityIcons) |
+| **Mobile** | React Native `0.88` · Expo `~58` · `expo-router` · `expo-image-picker` · `expo-secure-store` · Axios · TypeScript |
+| **Web Portal** | Next.js `16.5` (App Router) · React `19.3` · Tailwind CSS `v4` |
+| **Backend API** | Node.js (ESM) · Express `v5` · `jsonwebtoken` · `bcrypt` |
+| **Database & ORM** | PostgreSQL (`pg`) · Drizzle ORM + `drizzle-kit` |
+| **Image Uploads** | Multer (`memoryStorage`, max 5 MB, `image/*`) → `@imagekit/nodejs` CDN |
 
 ---
 
-## 📁 Project Structure
+## Repository Structure
 
-```
-amanah/                             ← monorepo root
-├── api/                            ← Express backend
-│   ├── index.js                    ← entry point (starts server)
-│   ├── drizzle.config.js           ← Drizzle ORM config
-│   ├── package.json
-│   ├── .env                        ← backend secrets (not committed)
+```text
+amanah/
+├── README.md                          # Project overview & setup guide (this file)
+├── api/                               # Express + Drizzle PostgreSQL REST API
+│   ├── README.md                      # Complete API documentation & endpoint reference
+│   ├── index.js
+│   ├── drizzle.config.js
 │   └── src/
-│       ├── app.js                  ← Express app, middleware, route registration
-│       ├── controllers/
-│       │   ├── user.controller.js  ← register, login, getMe
-│       │   └── donations.controller.js ← createDonation, uploadImage, getDonations, getDonation, getUserDonations
+│       ├── app.js
 │       ├── db/
-│       │   ├── index.js            ← Drizzle client (node-postgres)
-│       │   └── schema/
-│       │       ├── user.js         ← users table definition
-│       │       └── donations.js    ← donations table definition
-│       ├── middlewares/
-│       │   ├── auth.middleware.js  ← JWT verification middleware
-│       │   └── upload.middleware.js← Multer (memoryStorage, image-only, 10 MB)
-│       ├── repositories/
-│       │   ├── user.repo.js        ← DB queries for users
-│       │   └── donations.repo.js   ← DB queries for donations
-│       ├── routes/
-│       │   ├── user.route.js       ← /user/*
-│       │   └── donations.route.js  ← /donations/*
-│       └── services/
-│           └── imageUpload.service.js ← ImageKit SDK upload helper
+│       │   ├── index.js
+│       │   └── schema/                # donor.js, organization.js, volunteer.js, donations.js
+│       ├── lib/account.helper.js      # Shared auth/profile handler factories & token helpers
+│       ├── middlewares/               # auth.middleware.js, upload.middleware.js
+│       ├── repositories/              # donor, organization, volunteer, donations queries
+│       ├── controllers/               # donor, organization, volunteer, donations controllers
+│       ├── routes/                    # /donors, /organizations, /volunteers, /donations
+│       └── services/imageUpload.service.js
 │
-└── mobile/                         ← Expo React Native app
-    ├── app.json
-    ├── package.json
-    ├── .env                        ← EXPO_PUBLIC_API_URL (not committed)
+├── web/                               # Next.js Organization Portal
+│   ├── app/
+│   │   ├── globals.css
+│   │   ├── layout.js
+│   │   └── page.js                    # Auth gate -> OrgAuthCard / OrgDashboard
+│   ├── components/
+│   │   ├── OrgAuthCard.jsx            # Organization login & registration
+│   │   └── OrgDashboard.jsx           # Volunteers CRUD, claims, surplus feed & org profile
+│   └── lib/api.js                     # Fetch client for /organizations, /volunteers, /donations
+│
+└── mobile/                            # Expo React Native App (Donors & Volunteers)
     └── src/
         ├── app/
-        │   ├── _layout.tsx         ← root layout (AppProvider wrapping)
-        │   └── index.tsx           ← auth guard + screen router
-        ├── components/screens/
-        │   ├── LoginScreen.tsx
-        │   ├── RegisterScreen.tsx
-        │   ├── DonorHomeScreen.tsx
-        │   ├── ShareSurplusScreen.tsx
-        │   ├── DonationsListScreen.tsx
-        │   ├── ImpactScreen.tsx
-        │   ├── NearbyRescuesScreen.tsx
-        │   ├── RescueDetailsScreen.tsx
-        │   ├── ActiveRescueScreen.tsx
-        │   └── ProfileScreen.tsx
-        ├── context/
-        │   └── AppContext.tsx       ← global auth state + SecureStore persistence
-        ├── lib/
-        │   └── api.ts              ← Axios client + all API call functions
-        └── constants/
-            └── theme.ts            ← AmanahColors, Radius
+        │   ├── _layout.tsx
+        │   └── index.tsx              # Auth gate + Donor/Volunteer screen router
+        ├── components/
+        │   ├── AmanahHeader.tsx
+        │   ├── BottomNavBar.tsx
+        │   └── screens/               # Login, Register (Donor), DonorHome, ShareSurplus, DonationsList, NearbyRescues, RescueDetails, ActiveRescue, Impact, Profile
+        ├── context/AppContext.tsx      # Auth state, SecureStore session, donations/myDonations sync
+        ├── lib/api.ts                 # Axios client (/donors, /volunteers, /donations)
+        └── constants/theme.ts
 ```
 
 ---
 
-## ✅ Prerequisites
+## Getting Started
 
-Before you begin, make sure you have the following installed:
+### Prerequisites
 
-- **Node.js** v20+ and npm
-- **PostgreSQL** (local or remote)
-- **Expo CLI** — `npm install -g expo-cli`
-- **Expo Go** app on your phone (for development on a physical device)
-- An **ImageKit** account — [imagekit.io](https://imagekit.io) (free tier available)
-
----
-
-## 🚀 Getting Started
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/m-taqii/amanah.git
-cd amanah
-```
+- **Node.js** v20+ (`npm` and `pnpm` for `web/`)
+- **PostgreSQL** (local instance or cloud Postgres such as Neon/Supabase)
+- **ImageKit** account ([imagekit.io](https://imagekit.io)) for food photo hosting
+- **Expo Go** on Android/iOS (for physical-device testing)
 
 ---
 
-### 2. Backend Setup (`api/`)
+### 1. Start the Backend API (`api/`)
 
 ```bash
 cd api
 npm install
 ```
 
-Create a `.env` file inside `api/`:
+Create `api/.env`:
 
 ```env
+PORT=5000
 DATABASE_URL=postgresql://username:password@localhost:5432/amanah
 JWT_SECRET=your_super_secret_jwt_key
 
@@ -137,269 +158,127 @@ IMAGEKIT_PRIVATE_KEY=your_imagekit_private_key
 IMAGEKIT_URL_ENDPOINT=https://ik.imagekit.io/your_imagekit_id
 ```
 
-Push the database schema (creates `users` and `donations` tables):
+Push the schema to PostgreSQL and start the server:
 
 ```bash
 npm run db:push
-```
-
-Start the development server:
-
-```bash
 npm run dev
 ```
 
-The API will be available at `http://localhost:5000`.
+API runs at `http://localhost:5000`. See [api/README.md](./api/README.md) for full endpoint documentation.
 
 ---
 
-### 3. Mobile Setup (`mobile/`)
+### 2. Start the Organization Web Portal (`web/`)
+
+```bash
+cd web
+pnpm install
+```
+
+Ensure `web/.env.local` points to your API:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:5000
+```
+
+Start the Next.js development server:
+
+```bash
+pnpm dev
+```
+
+Open `http://localhost:3000` in your browser to register/sign in as an organization, verify your org, and create volunteer accounts.
+
+---
+
+### 3. Start the Mobile App (`mobile/`)
 
 ```bash
 cd mobile
 npm install
 ```
 
-Create a `.env` file inside `mobile/`:
+Create `mobile/.env`:
 
 ```env
-# For Android Emulator
+# Android Emulator
 EXPO_PUBLIC_API_URL=http://10.0.2.2:5000
 
-# For physical device on the same Wi-Fi
-EXPO_PUBLIC_API_URL=http://YOUR_LOCAL_IP:5000
+# Physical device on same Wi-Fi
+# EXPO_PUBLIC_API_URL=http://YOUR_LOCAL_IP:5000
 
-# For physical device on a different network (use VS Code port forwarding or tunnel)
-EXPO_PUBLIC_API_URL=https://your-tunnel-url.devtunnels.ms
+# Physical device on another network (VS Code Port Forwarding on 5000, Visibility = Public)
+# EXPO_PUBLIC_API_URL=https://your-devtunnel-5000.devtunnels.ms
 ```
 
-Start the Expo dev server:
+Start Expo:
 
 ```bash
 npx expo start
+# Or if using a dev tunnel / after updating .env:
+npx expo start --tunnel -c
 ```
 
-> [!TIP]
-> If you're testing on a **physical device that's not on the same network** as your machine, use VS Code's built-in **Port Forwarding** feature (Ports panel → Forward a Port → 5000, set visibility to Public), then use the forwarded tunnel URL in `EXPO_PUBLIC_API_URL`. Run Expo with `npx expo start --tunnel -c` for the mobile side.
-
 ---
 
-## 📡 API Reference
-
-All authenticated routes require the `Authorization: Bearer <token>` header.
-
-### Auth
-
-| Method | Route | Auth | Body | Description |
-|---|---|---|---|---|
-| `POST` | `/user/register` | ❌ | `name, email, phone, password, role, address` | Register a new user |
-| `POST` | `/user/login` | ❌ | `identifier` (email or phone), `password` | Login and receive JWT |
-| `GET` | `/user/me` | ✅ | — | Get the authenticated user's profile |
-
-### Donations
-
-| Method | Route | Auth | Body | Description |
-|---|---|---|---|---|
-| `POST` | `/donations` | ✅ | `multipart/form-data` — `title, description, quantity, address, image` | Create a food donation listing |
-| `POST` | `/donations/upload` | ✅ | `multipart/form-data` — `image` | Upload an image to ImageKit, returns CDN URL |
-| `GET` | `/donations` | ✅ | — | Get all donation listings |
-| `GET` | `/donations/:id` | ✅ | — | Get a single donation by ID |
-
----
-
-## 🔐 Authentication
+## Account & Rescue Workflow
 
 ```mermaid
 sequenceDiagram
-    participant App as Mobile App
-    participant API as Express API
-    participant DB as PostgreSQL
-    participant Store as SecureStore
+    participant Org as Organization (Web)
+    participant Donor as Donor (Mobile)
+    participant Vol as Volunteer (Mobile)
+    participant API as Express API + PostgreSQL
 
-    App->>API: POST /user/login { identifier, password }
-    API->>DB: Find user by email or phone
-    DB-->>API: User record
-    API->>API: bcrypt.compare(password, hash)
-    API-->>App: { token, user }
-    App->>Store: Save token, role, userData
-    App->>App: Navigate to home screen (by role)
+    Org->>API: POST /organizations/register
+    Org->>API: PATCH /organizations/:id/verify
+    Org->>API: POST /volunteers/register (creates volunteer credentials)
 
-    Note over App,Store: On next app launch
-    App->>Store: Load token, role, userData
-    App->>App: Skip login → go directly to home
+    Donor->>API: POST /donors/register
+    Donor->>API: POST /donations (multipart image -> ImageKit + DB)
+
+    Vol->>API: POST /volunteers/login
+    Vol->>API: GET /donations (browse available listings)
+    Vol->>API: PATCH /donations/:id { status: "claimed" }
+    Org->>API: GET /donations/my (monitors claimed batch)
 ```
-
-- **Tokens** are stored securely using `expo-secure-store` (never in AsyncStorage or plain memory).
-- **Role-based routing** — after login, `donor` users go to `DonorHomeScreen`, `volunteer` users go to `NearbyRescuesScreen`.
-- **Logout** clears all three SecureStore keys (`userToken`, `userRole`, `userData`) and returns to the login screen.
 
 ---
 
-## 🖼 Image Upload Pipeline
+## Environment Variables Reference
 
-```mermaid
-flowchart LR
-    A["Mobile App\n(FormData with 'image')"] -->|multipart POST| B["Express API\n/donations/upload"]
-    B --> C["Multer\n(memoryStorage)"]
-    C --> D["imageUpload.service.js\n(base64 encode → ImageKit SDK)"]
-    D -->|HTTPS upload| E["ImageKit CDN"]
-    E --CDN URL--> D
-    D --imageUrl--> B
-    B --"{ imageUrl }"--> A
-```
-
-- Multer stores the file **in memory only** — no local disk writes.
-- The buffer is base64-encoded and uploaded to **ImageKit CDN** via the `@imagekit/nodejs` SDK.
-- The returned CDN URL (`https://ik.imagekit.io/...`) is stored in the `donations` table.
-- Max file size: **10 MB**. Only `image/*` MIME types are accepted.
-
----
-
-## 🗄 Database Schema
-
-### `users`
-
-| Column | Type | Notes |
+| File | Variable | Purpose |
 |---|---|---|
-| `id` | UUID (PK) | auto-generated |
-| `name` | text | required |
-| `email` | text | unique |
-| `phone` | text | unique |
-| `password` | text | bcrypt hash |
-| `role` | text | `donor` or `volunteer` |
-| `address` | text | — |
-| `createdAt` | timestamp | auto |
+| `api/.env` | `PORT` | Backend listening port (default `5000`) |
+| `api/.env` | `DATABASE_URL` | PostgreSQL connection URL |
+| `api/.env` | `JWT_SECRET` | Secret key used to sign/verify JWT tokens |
+| `api/.env` | `IMAGEKIT_PUBLIC_KEY` | ImageKit public key |
+| `api/.env` | `IMAGEKIT_PRIVATE_KEY` | ImageKit private key |
+| `api/.env` | `IMAGEKIT_URL_ENDPOINT` | ImageKit CDN URL endpoint |
+| `web/.env.local` | `NEXT_PUBLIC_API_URL` | Backend API base URL for Next.js portal |
+| `mobile/.env` | `EXPO_PUBLIC_API_URL` | Backend API base URL (no trailing slash) |
 
-### `donations`
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | UUID (PK) | auto-generated |
-| `title` | text | listing title |
-| `description` | text | — |
-| `quantity` | text | e.g. "10 portions" |
-| `address` | text | pickup address |
-| `imageUrl` | text | ImageKit CDN URL |
-| `donorId` | UUID (FK → users) | the posting donor |
-| `status` | text | `available`, `claimed`, `delivered` |
-| `createdAt` | timestamp | auto |
+> Never commit `.env` or `.env.local` files to Git.
 
 ---
 
-## 🏗 Architecture Overview
+## Development Tips
 
-```mermaid
-flowchart TD
-    subgraph Mobile["📱 Mobile (Expo React Native)"]
-        UI["Screen Components"]
-        CTX["AppContext\n(Auth State)"]
-        AXIOS["api.ts\n(Axios Client)"]
-    end
-
-    subgraph Backend["⚙️ Backend (Express API — Port 5000)"]
-        ROUTES["Routes\n/user /donations"]
-        CTRL["Controllers"]
-        REPO["Repositories\n(Drizzle ORM)"]
-        SVC["Services\n(ImageKit)"]
-        MW["Middleware\nAuth · Multer"]
-    end
-
-    subgraph Data["🗃 Data Layer"]
-        PG[("PostgreSQL\namanah DB")]
-        IK["☁️ ImageKit CDN"]
-    end
-
-    UI <--> CTX
-    UI --> AXIOS
-    AXIOS -->|JWT + JSON/FormData| ROUTES
-    ROUTES --> MW --> CTRL
-    CTRL --> REPO --> PG
-    CTRL --> SVC --> IK
-```
+- **VS Code Port Forwarding for Mobile:** When forwarding port `5000` in VS Code (`Ports` tab), right-click port `5000` and set **Port Visibility → Public**. Private ports redirect mobile HTTP requests to a GitHub auth login page instead of your Express server.
+- **Clear Expo Cache After `.env` Changes:** Always restart with `npx expo start --tunnel -c` so Metro bundles the latest `EXPO_PUBLIC_API_URL`.
+- **Database Schema Updates:** Run `npm run db:push` inside `api/` whenever modifying files in `api/src/db/schema/`.
 
 ---
 
-## 🧰 Environment Variables Reference
-
-### `api/.env`
-
-| Variable | Required | Description |
-|---|---|---|
-| `DATABASE_URL` | ✅ | PostgreSQL connection string |
-| `JWT_SECRET` | ✅ | Secret key for signing JWTs |
-| `IMAGEKIT_PUBLIC_KEY` | ✅ | From your ImageKit dashboard |
-| `IMAGEKIT_PRIVATE_KEY` | ✅ | From your ImageKit dashboard |
-| `IMAGEKIT_URL_ENDPOINT` | ✅ | Your ImageKit URL endpoint |
-
-### `mobile/.env`
-
-| Variable | Required | Description |
-|---|---|---|
-| `EXPO_PUBLIC_API_URL` | ✅ | Full base URL of the backend (no trailing slash) |
-
-> [!CAUTION]
-> Never commit `.env` files to version control. Both `api/.env` and `mobile/.env` are listed in `.gitignore`.
-
----
-
-## 💻 Development Notes
-
-### Windows Firewall
-If your physical device (on the same Wi-Fi) can't reach the backend, allow port 5000 through Windows Firewall:
-
-```powershell
-New-NetFirewallRule -DisplayName "Amanah API Dev" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow
-```
-
-### Physical Device on Different Network
-Use **VS Code Port Forwarding** (available in the Ports panel) to expose `localhost:5000` as a public HTTPS tunnel. Update `mobile/.env` with the tunnel URL and restart Expo with `--tunnel -c` to clear the cache.
-
-### Expo Cache Issues
-If the mobile app shows stale code after `.env` changes:
-
-```bash
-npx expo start --tunnel -c    # -c clears the Metro bundler cache
-```
-
-### Database Migrations
-Schema changes are managed by Drizzle Kit. After editing any file in `api/src/db/schema/`:
-
-```bash
-cd api
-npm run db:push    # pushes schema directly to the DB (dev only)
-# or
-npm run db:generate && npm run db:migrate    # generates + runs migrations
-```
-
----
-
-## 🗺 Roadmap
+## Roadmap
 
 | Feature | Status |
 |---|---|
-| Donor: Post surplus food listing | ✅ v1.0 |
-| Volunteer: Browse & claim rescues | ✅ v1.0 |
-| JWT auth (email + phone login) | ✅ v1.0 |
-| Image upload via ImageKit CDN | ✅ v1.0 |
-| Donation history & impact screen | ✅ v1.0 |
-| Google Sign-In | 🔜 v2.0 |
-| Phone OTP authentication | 🔜 v2.0 |
-| Real-time delivery tracking (map) | 🔜 v2.0 |
-| Push notifications | 🔜 v2.0 |
-| Admin dashboard | 🔜 v2.0 |
-
----
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit your changes: `git commit -m 'feat: add your feature'`
-4. Push and open a Pull Request
-
----
-
-<div align="center">
-  <strong>Built with ❤️ for Pakistan</strong><br/>
-  <em>Amanah — أمانہ — A trust kept.</em>
-</div>
+| Separate `donors`, `organizations`, `volunteers`, and `donations` schemas | ✅ Implemented |
+| Donor mobile signup, login, profile edit & donation CRUD + ImageKit photo upload | ✅ Implemented |
+| Next.js Organization Web Portal (org registration, verification, volunteer account creation/management, claim monitoring) | ✅ Implemented |
+| Volunteer login-only mobile workflow & organization-verified claiming | ✅ Implemented |
+| DSA Enhancements: feed sorting, API rate limiting, PostgreSQL B-tree indexes | 🔜 Next |
+| Maps, geolocation & distance-based filtering | 🔜 Future |
+| Google Sign-In, Phone OTP & push notifications | 🔜 Future |
