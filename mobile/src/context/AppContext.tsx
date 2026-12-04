@@ -91,6 +91,27 @@ function formatDeadline(dateInput?: string | Date): { label: string; timeLeft: s
   return { label: dayLabel, timeLeft, isPast: false };
 }
 
+/** Order rescues so active items with the earliest expiry deadline appear first, and expired items sink last. */
+export function sortRescuesByExpiry(items: RescueItem[]): RescueItem[] {
+  const rank = (status: RescueItem['status']) =>
+    status === 'available' ? 0 : status === 'expired' ? 2 : 1;
+
+  return [...items].sort((a, b) => {
+    const rankDiff = rank(a.status) - rank(b.status);
+    if (rankDiff !== 0) return rankDiff;
+
+    const aTime = a.collectByIso ? new Date(a.collectByIso).getTime() : Number.POSITIVE_INFINITY;
+    const bTime = b.collectByIso ? new Date(b.collectByIso).getTime() : Number.POSITIVE_INFINITY;
+    const safeA = Number.isFinite(aTime) ? aTime : Number.POSITIVE_INFINITY;
+    const safeB = Number.isFinite(bTime) ? bTime : Number.POSITIVE_INFINITY;
+    if (safeA !== safeB) {
+      return rank(a.status) === 2 ? safeB - safeA : safeA - safeB;
+    }
+
+    return b.servings - a.servings;
+  });
+}
+
 function mapApiDonationToRescue(d: any): RescueItem {
   const { label, timeLeft, isPast } = formatDeadline(d.collectBy);
   const servings = Number(d.amount) || 0;
@@ -143,12 +164,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isLoadingDonations, setIsLoadingDonations] = useState<boolean>(false);
 
   const applyFetchedData = useCallback((allDonationsRaw: any[], myDonationsRaw: any[]) => {
-    const mappedAll = Array.isArray(allDonationsRaw)
-      ? allDonationsRaw.map(mapApiDonationToRescue)
-      : [];
-    const mappedMine = Array.isArray(myDonationsRaw)
-      ? myDonationsRaw.map(mapApiDonationToRescue)
-      : [];
+    const mappedAll = sortRescuesByExpiry(
+      Array.isArray(allDonationsRaw) ? allDonationsRaw.map(mapApiDonationToRescue) : []
+    );
+    const mappedMine = sortRescuesByExpiry(
+      Array.isArray(myDonationsRaw) ? myDonationsRaw.map(mapApiDonationToRescue) : []
+    );
 
     setRescues(mappedAll);
     setMyDonations(mappedMine);
@@ -333,6 +354,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       vehicleReq: (donation.servings || 0) >= 50 ? 'Large vehicle recommended' : 'Standard vehicle',
       preparedTime: donation.preparedTime || 'Just now',
       collectDeadline: donation.collectDeadline || 'Today',
+      collectByIso: donation.collectByIso,
       timeLeft: donation.timeLeft || 'Active now',
       storageNotes: donation.storageNotes || 'Standard food-safe packaging.',
       dietaryNotes: donation.dietaryNotes || 'Freshly prepared surplus food.',
@@ -341,8 +363,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       status: 'available',
       imageUri: donation.imageUri || require('@/assets/images/biryani_trays.jpg'),
     };
-    setRescues((prev) => [newItem, ...prev]);
-    setMyDonations((prev) => [newItem, ...prev]);
+    setRescues((prev) => sortRescuesByExpiry([newItem, ...prev]));
+    setMyDonations((prev) => sortRescuesByExpiry([newItem, ...prev]));
     setActiveRescueId(newId);
   };
 

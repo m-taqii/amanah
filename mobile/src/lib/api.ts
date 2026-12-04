@@ -153,15 +153,15 @@ async function deleteDonation(id: number | string): Promise<any> {
   return response.data;
 }
 
-// Get all donations
-async function getDonations(): Promise<any> {
-  const response = await api.get('/donations');
+// Get all donations sorted by expiry urgency by default
+async function getDonations(sort: 'soonest' | 'newest' | 'servings' = 'soonest'): Promise<any> {
+  const response = await api.get('/donations', { params: { sort } });
   return response.data;
 }
 
 // Get donations created by donor or claimed by volunteer
-async function getMyDonations(): Promise<any> {
-  const response = await api.get('/donations/my');
+async function getMyDonations(sort: 'soonest' | 'newest' | 'servings' = 'soonest'): Promise<any> {
+  const response = await api.get('/donations/my', { params: { sort } });
   return response.data;
 }
 

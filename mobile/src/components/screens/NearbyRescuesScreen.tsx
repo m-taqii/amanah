@@ -9,7 +9,17 @@ import {
 } from 'react-native';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
-import { useApp, RescueItem } from '@/context/AppContext';
+import { useApp, RescueItem, sortRescuesByExpiry } from '@/context/AppContext';
+
+const SOON_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+function isExpiringSoon(rescue: RescueItem): boolean {
+  if (!rescue.collectByIso) return false;
+  const deadline = new Date(rescue.collectByIso).getTime();
+  if (!Number.isFinite(deadline)) return false;
+  const remaining = deadline - Date.now();
+  return remaining > 0 && remaining <= SOON_WINDOW_MS;
+}
 
 interface NearbyRescuesScreenProps {
   onSelectRescue: (rescue: RescueItem) => void;
@@ -21,7 +31,13 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
 
   const orgLabel = currentUser?.organizationName || currentUser?.name || 'your organization';
   const isUnverifiedVolunteer = role === 'volunteer' && !currentUser?.isVerified;
-  const activeRescues = rescues.filter((r) => r.status === 'available');
+  const sortedAvailable = sortRescuesByExpiry(
+    rescues.filter((r) => r.status === 'available')
+  );
+  const activeRescues =
+    selectedFilter === 'soon'
+      ? sortedAvailable.filter(isExpiringSoon)
+      : sortedAvailable;
   const mainRescue = activeRescues[0];
   const additionalRescues = activeRescues.slice(1);
   const expiredRescues = rescues.filter((r) => r.status === 'expired');
@@ -102,7 +118,9 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
             {activeRescues.length} {activeRescues.length === 1 ? 'listing' : 'listings'} available
           </Text>
           <Text style={styles.listHeaderSubtitle}>
-            Sorted by newest · Pickup addresses shown per listing.
+            {selectedFilter === 'soon'
+              ? 'Expiring within 2h · Soonest deadline first.'
+              : 'Sorted by soonest expiry · Collect before deadline.'}
           </Text>
         </View>
       </View>
