@@ -10,7 +10,7 @@ interface AmanahHeaderProps {
 }
 
 export function AmanahHeader({ backTitle, onBack }: AmanahHeaderProps) {
-  const { role, toggleRole } = useApp();
+  const { role } = useApp();
 
   return (
     <View style={styles.container}>
@@ -23,13 +23,11 @@ export function AmanahHeader({ backTitle, onBack }: AmanahHeaderProps) {
           <Text style={styles.logoText}>amanah</Text>
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={toggleRole}
-          style={styles.roleBadge}>
-          <Text style={styles.roleText}>{role.toUpperCase()}</Text>
-          <Feather name="repeat" size={10} color={AmanahColors.primary} style={{ marginLeft: 4 }} />
-        </TouchableOpacity>
+        <View style={styles.roleBadge}>
+          <Text style={styles.roleText}>
+            {role === 'donor' ? 'DONOR' : 'VOLUNTEER'}
+          </Text>
+        </View>
       </View>
 
       {/* Back button row if provided */}

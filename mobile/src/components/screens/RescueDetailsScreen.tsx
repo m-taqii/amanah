@@ -28,10 +28,16 @@ export function RescueDetailsScreen({
   onEdit,
   onDeleted,
 }: RescueDetailsScreenProps) {
-  const { claimRescue, deleteDonationItem, role } = useApp();
+  const { claimRescue, deleteDonationItem, role, currentUser } = useApp();
   const isDonor = role === 'donor';
+  const isUnverifiedVolunteer = role === 'volunteer' && !currentUser?.isVerified;
   const [isClaiming, setIsClaiming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const volunteerOrgName =
+    currentUser?.organizationName || currentUser?.name || 'Your Organization';
+  const claimedOrgName =
+    rescue.claimerOrganization || rescue.claimerName || 'Assigned Organization';
 
   const handleDelete = () => {
     if (isDeleting) return;
@@ -141,9 +147,7 @@ export function RescueDetailsScreen({
             <Ionicons name="location-outline" size={16} color={AmanahColors.primary} />
           </View>
           <View style={styles.logisticsItemContent}>
-            <Text style={styles.logisticsItemTitle}>
-              Pickup · {rescue.pickupDistance}
-            </Text>
+            <Text style={styles.logisticsItemTitle}>Pickup Address</Text>
             <Text style={styles.logisticsItemText}>{rescue.pickupLocation}</Text>
           </View>
         </View>
@@ -199,11 +203,13 @@ export function RescueDetailsScreen({
         Donor reports: {rescue.storageNotes}
       </Text>
 
-      {/* Verified Receiving Organization Card */}
+      {/* Distributing Organization Card */}
       <View style={styles.verifiedCard}>
         <View style={styles.verifiedHeader}>
           <Ionicons name="checkmark-circle-outline" size={14} color={AmanahColors.primary} />
-          <Text style={styles.verifiedHeaderText}>VERIFIED RECEIVING ORGANIZATION</Text>
+          <Text style={styles.verifiedHeaderText}>
+            {isDonor ? 'DISTRIBUTION STATUS' : 'DISTRIBUTING ORGANIZATION'}
+          </Text>
         </View>
 
         <View style={styles.verifiedBody}>
@@ -214,14 +220,28 @@ export function RescueDetailsScreen({
             style={{ marginTop: 2 }}
           />
           <View style={{ flex: 1 }}>
-            <Text style={styles.verifiedOrgName}>{rescue.receiverName}</Text>
-            <Text style={styles.verifiedDistance}>{rescue.receiverLocation}</Text>
-            <Text style={styles.verifiedCapacity}>{rescue.receiverMaxCapacity}</Text>
+            <Text style={styles.verifiedOrgName}>
+              {isDonor
+                ? rescue.status === 'claimed'
+                  ? claimedOrgName
+                  : 'Awaiting Organization Volunteer'
+                : volunteerOrgName}
+            </Text>
+            <Text style={styles.verifiedDistance}>
+              {isDonor
+                ? rescue.status === 'claimed'
+                  ? rescue.claimerAddress || 'Claimed for community distribution'
+                  : 'Verified organization volunteers can claim and distribute this food'
+                : currentUser?.address || 'Collecting and distributing through your organization'}
+            </Text>
+            <Text style={styles.verifiedCapacity}>
+              Batch size: {rescue.servings} servings
+            </Text>
           </View>
         </View>
 
         <Text style={styles.verifiedDisclaimer}>
-          Organization verification is not food-safety certification.
+          Volunteers collect on behalf of their registered organization for community distribution.
         </Text>
       </View>
 
@@ -293,18 +313,24 @@ export function RescueDetailsScreen({
         <>
           <TouchableOpacity
             activeOpacity={0.85}
-            disabled={isClaiming || rescue.status !== 'available'}
+            disabled={isClaiming || rescue.status !== 'available' || isUnverifiedVolunteer}
             onPress={handleClaim}
             style={[
               styles.claimButton,
-              (isClaiming || rescue.status !== 'available') && { opacity: 0.6 },
+              (isClaiming || rescue.status !== 'available' || isUnverifiedVolunteer) && {
+                opacity: 0.6,
+              },
             ]}>
             {isClaiming ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <>
                 <Text style={styles.claimButtonText}>
-                  {rescue.status === 'available' ? 'Claim this rescue' : `Status: ${rescue.status}`}
+                  {isUnverifiedVolunteer
+                    ? 'Awaiting Org Verification'
+                    : rescue.status === 'available'
+                    ? 'Claim this rescue'
+                    : `Status: ${rescue.status}`}
                 </Text>
                 <MaterialCommunityIcons name="handshake-outline" size={18} color="#FFFFFF" />
               </>
@@ -312,7 +338,9 @@ export function RescueDetailsScreen({
           </TouchableOpacity>
 
           <Text style={styles.claimDisclaimer}>
-            Claiming reserves this donation for you only. Unclaimed listings close automatically at {rescue.collectDeadline}.
+            {isUnverifiedVolunteer
+              ? `${volunteerOrgName} must verify your volunteer account before you can claim donations.`
+              : `Claiming reserves this donation for ${volunteerOrgName}. Deadline: ${rescue.collectDeadline}.`}
           </Text>
         </>
       )}

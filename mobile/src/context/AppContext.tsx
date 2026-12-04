@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { deleteDonation, getDonations, getMyDonations, updateDonationStatus } from '@/lib/api';
+import { deleteDonation, getDonations, getMe, getMyDonations, updateDonationStatus } from '@/lib/api';
 
 export type UserRole = 'donor' | 'volunteer';
 export type RescueStage = 'claimed' | 'collected' | 'delivered';
@@ -13,7 +13,6 @@ export interface RescueItem {
   servings: number;
   category: string;
   pickupLocation: string;
-  pickupDistance: string;
   vehicleReq: string;
   preparedTime: string;
   collectDeadline: string;
@@ -23,19 +22,17 @@ export interface RescueItem {
   dietaryNotes: string;
   donorName: string;
   donorPhone: string;
-  receiverName: string;
-  receiverLocation: string;
-  receiverContact: string;
-  receiverPhone: string;
-  receiverMaxCapacity: string;
+  claimedBy?: number | null;
+  claimerName?: string;
+  claimerOrganization?: string;
+  claimerPhone?: string;
+  claimerAddress?: string;
   status: 'available' | 'claimed' | 'collected' | 'delivered' | 'expired';
   imageUri?: any;
 }
 
 interface AppContextType {
   role: UserRole;
-  setRole: (role: UserRole) => void;
-  toggleRole: () => void;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   rescues: RescueItem[];
@@ -44,6 +41,7 @@ interface AppContextType {
   activeRescueStage: RescueStage;
   isLoadingDonations: boolean;
   refreshDonations: () => Promise<void>;
+  refreshUserProfile: () => Promise<void>;
   claimRescue: (id: string) => Promise<void>;
   deleteDonationItem: (id: string) => Promise<void>;
   confirmCollected: () => void;
@@ -110,9 +108,8 @@ function mapApiDonationToRescue(d: any): RescueItem {
     subtitle: `${d.donorName || 'Verified Donor'} · ${servings} servings`,
     servings,
     category: 'Cooked meals',
-    pickupLocation: d.pickupLocation || d.donorAddress || 'Lahore, Pakistan',
-    pickupDistance: 'Nearby',
-    vehicleReq: servings >= 50 ? 'Car needed' : 'Bike or Car',
+    pickupLocation: d.pickupLocation || d.donorAddress || 'Address provided by donor',
+    vehicleReq: servings >= 50 ? 'Large vehicle recommended' : 'Standard vehicle',
     preparedTime: formatTimeShort(d.createdAt),
     collectDeadline: label,
     collectByIso: d.collectBy ? new Date(d.collectBy).toISOString() : undefined,
@@ -121,11 +118,11 @@ function mapApiDonationToRescue(d: any): RescueItem {
     dietaryNotes: d.notes || 'Freshly prepared surplus food.',
     donorName: d.donorName || 'Amanah Donor',
     donorPhone: d.donorPhone || '',
-    receiverName: 'Rehmat Community Kitchen',
-    receiverLocation: 'Lahore Distribution Partner',
-    receiverContact: 'Coordinator Desk',
-    receiverPhone: '',
-    receiverMaxCapacity: `Capacity verified for ${servings} meals.`,
+    claimedBy: d.claimedBy || null,
+    claimerName: d.claimerName || undefined,
+    claimerOrganization: d.claimerOrganization || undefined,
+    claimerPhone: d.claimerPhone || undefined,
+    claimerAddress: d.claimerAddress || undefined,
     status: resolvedStatus,
     imageUri: d.imageUrl ? { uri: d.imageUrl } : require('@/assets/images/biryani_trays.jpg'),
   };
@@ -221,12 +218,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [userToken, applyFetchedData]);
 
-  const handleSetRole = (newRole: UserRole) => {
-    setRoleState(newRole);
-    setActiveTab(newRole === 'donor' ? 'home' : 'nearby');
-    SecureStore.setItemAsync('userRole', newRole).catch(() => {});
-  };
-
   const login = async (token: string, newRole?: UserRole, userData?: any) => {
     setUserToken(token);
     await SecureStore.setItemAsync('userToken', token);
@@ -248,6 +239,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await SecureStore.setItemAsync('userData', JSON.stringify(userData));
   };
 
+  const refreshUserProfile = useCallback(async () => {
+    try {
+      const res = await getMe(role);
+      if (res?.user) {
+        setCurrentUser(res.user);
+        await SecureStore.setItemAsync('userData', JSON.stringify(res.user));
+      }
+    } catch (error) {
+      console.error('Error refreshing user profile:', error);
+    }
+  }, [role]);
+
   const logout = async () => {
     setUserToken(null);
     setCurrentUser(null);
@@ -261,27 +264,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ]);
   };
 
-  const toggleRole = () => {
-    setRoleState((prev) => {
-      const nextRole = prev === 'donor' ? 'volunteer' : 'donor';
-      setActiveTab(nextRole === 'donor' ? 'home' : 'nearby');
-      SecureStore.setItemAsync('userRole', nextRole).catch(() => {});
-      return nextRole;
-    });
-  };
-
   const claimRescue = async (id: string) => {
     const target = rescues.find((r) => r.id === id);
     if (target?.dbId) {
       await updateDonationStatus(target.dbId, 'claimed');
     }
 
+    const claimUpdate: Partial<RescueItem> = {
+      status: 'claimed',
+      claimedBy: currentUser?.id || null,
+      claimerName: currentUser?.name,
+      claimerOrganization: currentUser?.organizationName || currentUser?.name,
+      claimerPhone: currentUser?.phone,
+      claimerAddress: currentUser?.address,
+    };
+
     setRescues((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'claimed' } : r))
+      prev.map((r) => (r.id === id ? { ...r, ...claimUpdate } : r))
     );
-    setMyDonations((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'claimed' } : r))
-    );
+    if (target) {
+      const updatedTarget: RescueItem = { ...target, ...claimUpdate };
+      setMyDonations((prev) => [updatedTarget, ...prev.filter((r) => r.id !== id)]);
+    }
     setActiveRescueId(id);
     setActiveRescueStage('claimed');
   };
@@ -325,9 +329,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       subtitle: `${donation.donorName || currentUser?.name || 'Donor'} · ${donation.servings || 0} servings`,
       servings: donation.servings || 0,
       category: donation.category || 'Cooked meals',
-      pickupLocation: donation.pickupLocation || currentUser?.address || 'Lahore, Pakistan',
-      pickupDistance: 'Nearby',
-      vehicleReq: (donation.servings || 0) >= 50 ? 'Car needed' : 'Bike or Car',
+      pickupLocation: donation.pickupLocation || currentUser?.address || 'Address provided by donor',
+      vehicleReq: (donation.servings || 0) >= 50 ? 'Large vehicle recommended' : 'Standard vehicle',
       preparedTime: donation.preparedTime || 'Just now',
       collectDeadline: donation.collectDeadline || 'Today',
       timeLeft: donation.timeLeft || 'Active now',
@@ -335,11 +338,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dietaryNotes: donation.dietaryNotes || 'Freshly prepared surplus food.',
       donorName: donation.donorName || currentUser?.name || 'Amanah Donor',
       donorPhone: donation.donorPhone || currentUser?.phone || '',
-      receiverName: 'Rehmat Community Kitchen',
-      receiverLocation: 'Lahore Distribution Partner',
-      receiverContact: 'Coordinator Desk',
-      receiverPhone: '',
-      receiverMaxCapacity: 'Capacity verified for community distribution.',
       status: 'available',
       imageUri: donation.imageUri || require('@/assets/images/biryani_trays.jpg'),
     };
@@ -352,8 +350,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <AppContext.Provider
       value={{
         role,
-        setRole: handleSetRole,
-        toggleRole,
         activeTab,
         setActiveTab,
         rescues,
@@ -362,6 +358,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         activeRescueStage,
         isLoadingDonations,
         refreshDonations,
+        refreshUserProfile,
         claimRescue,
         deleteDonationItem,
         confirmCollected,

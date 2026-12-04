@@ -20,8 +20,8 @@ export function BottomNavBar({ currentTab, onSelectTab }: BottomNavBarProps) {
   ];
 
   const volunteerTabs = [
-    { key: 'nearby', label: 'Nearby', icon: 'compass-outline' },
-    { key: 'rescues', label: 'Rescues', icon: 'swap-horizontal-outline' },
+    { key: 'nearby', label: 'Available', icon: 'cube-outline' },
+    { key: 'rescues', label: 'Claims', icon: 'swap-horizontal-outline' },
     { key: 'impact', label: 'Impact', icon: 'trending-up-outline' },
     { key: 'profile', label: 'Profile', icon: 'person-outline' },
   ];

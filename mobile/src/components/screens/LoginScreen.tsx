@@ -42,9 +42,9 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
       const res = await loginApi(trimmedId, password, selectedRole);
 
       if (res?.token) {
-        const userRole = (res.user?.role === 'donor' || res.user?.role === 'volunteer')
-          ? res.user.role
-          : selectedRole;
+        const apiRole = res.user?.role;
+        const userRole: 'donor' | 'volunteer' =
+          apiRole === 'donor' || apiRole === 'volunteer' ? apiRole : selectedRole;
         await setAuthToken(res.token, userRole, res.user);
       } else {
         Alert.alert('Login Failed', res?.message || 'Invalid credentials');
@@ -87,7 +87,7 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
             <Text style={styles.headline}>Good food.</Text>
             <Text style={styles.headline}>A shared trust.</Text>
             <Text style={styles.subGreeting}>
-              Sign in to manage surplus meals, coordinate food rescues, or dispatch to community kitchens in Lahore.
+              Sign in as a donor to share surplus meals, or as an organization volunteer to claim food.
             </Text>
           </View>
 
@@ -102,7 +102,7 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
               ]}>
               <MaterialCommunityIcons
                 name="silverware-fork-knife"
-                size={16}
+                size={15}
                 color={selectedRole === 'donor' ? AmanahColors.primary : AmanahColors.textSecondary}
               />
               <Text
@@ -122,8 +122,8 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
                 selectedRole === 'volunteer' && styles.roleTabActive,
               ]}>
               <MaterialCommunityIcons
-                name="bike-fast"
-                size={17}
+                name="account-check-outline"
+                size={15}
                 color={selectedRole === 'volunteer' ? AmanahColors.primary : AmanahColors.textSecondary}
               />
               <Text
@@ -131,7 +131,7 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
                   styles.roleTabText,
                   selectedRole === 'volunteer' && styles.roleTabTextActive,
                 ]}>
-                Volunteer Courier
+                Org Volunteer
               </Text>
             </TouchableOpacity>
           </View>
@@ -233,13 +233,21 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
             </TouchableOpacity>
           </View>
 
-          {/* Sign Up Footer Link */}
-          <View style={styles.signupFooter}>
-            <Text style={styles.signupPrompt}>Don&apos;t have an Amanah account? </Text>
-            <TouchableOpacity activeOpacity={0.7} onPress={onNavigateToRegister}>
-              <Text style={styles.signupLink}>Register here</Text>
-            </TouchableOpacity>
-          </View>
+          {/* Sign Up / Volunteer Notice Footer */}
+          {selectedRole === 'donor' ? (
+            <View style={styles.signupFooter}>
+              <Text style={styles.signupPrompt}>New donor on Amanah? </Text>
+              <TouchableOpacity activeOpacity={0.7} onPress={onNavigateToRegister}>
+                <Text style={styles.signupLink}>Register here</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.signupFooter}>
+              <Text style={[styles.signupPrompt, { textAlign: 'center' }]}>
+                Volunteer accounts are created by your organization via the Amanah web dashboard.
+              </Text>
+            </View>
+          )}
 
           {/* Trust Footnote */}
           <View style={styles.trustFooterBox}>

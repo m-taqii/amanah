@@ -7,7 +7,7 @@ import {
   ScrollView,
   StyleSheet,
 } from 'react-native';
-import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp, RescueItem } from '@/context/AppContext';
 
@@ -16,10 +16,12 @@ interface NearbyRescuesScreenProps {
 }
 
 export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps) {
-  const { rescues } = useApp();
-  const [selectedFilter, setSelectedFilter] = useState<'best' | '5km' | 'soon'>('best');
+  const { rescues, currentUser, role, refreshUserProfile } = useApp();
+  const [selectedFilter, setSelectedFilter] = useState<'all' | 'soon'>('all');
 
-  const activeRescues = rescues.filter((r) => r.status !== 'expired');
+  const orgLabel = currentUser?.organizationName || currentUser?.name || 'your organization';
+  const isUnverifiedVolunteer = role === 'volunteer' && !currentUser?.isVerified;
+  const activeRescues = rescues.filter((r) => r.status === 'available');
   const mainRescue = activeRescues[0];
   const additionalRescues = activeRescues.slice(1);
   const expiredRescues = rescues.filter((r) => r.status === 'expired');
@@ -33,97 +35,63 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
       <View style={styles.headerSection}>
         <Text style={styles.titleLine}>A little way.</Text>
         <Text style={styles.titleLine}>A lasting difference.</Text>
-        <Text style={styles.subtitle}>Find food you can help move in Lahore.</Text>
+        <Text style={styles.subtitle}>
+          Claim surplus food for {orgLabel} to distribute in your community.
+        </Text>
       </View>
 
-      {/* Location / Search Bar */}
-      <View style={styles.searchBar}>
-        <View style={styles.searchLeft}>
-          <Ionicons name="location-outline" size={17} color={AmanahColors.textSecondary} />
-          <Text style={styles.searchLocationText}>Gulberg III, Lahore</Text>
-        </View>
-        <TouchableOpacity activeOpacity={0.7} style={styles.filterIconButton}>
-          <Feather name="sliders" size={15} color={AmanahColors.text} />
-        </TouchableOpacity>
-      </View>
-
-      {/* Stylized Area Overview Map Card */}
-      <View style={styles.mapCard}>
-        {/* Background SVG / Map lines approximation */}
-        <View style={styles.mapCanvas}>
-          <View style={styles.mapRoadHorizontal} />
-          <View style={styles.mapRoadDiagonal} />
-          <View style={styles.mapRoadVertical} />
-
-          <Text style={styles.mapAreaLabel}>GULBERG III</Text>
-
-          {/* Active Rescue Pin Badge */}
-          {mainRescue && (
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => onSelectRescue(mainRescue)}
-              style={styles.mapPinPill}>
-              <MaterialCommunityIcons name="cube-outline" size={12} color="#FFFFFF" />
-              <Text style={styles.mapPinText}>{mainRescue.servings} meals</Text>
-            </TouchableOpacity>
-          )}
-
-          {/* Secondary Pin Marker */}
-          <View style={styles.mapSecondaryPin}>
-            <MaterialCommunityIcons name="cube-outline" size={10} color="#FFFFFF" />
+      {isUnverifiedVolunteer && (
+        <View style={styles.expiredCard}>
+          <Ionicons name="time-outline" size={18} color={AmanahColors.amber} />
+          <View style={styles.expiredDetails}>
+            <Text style={styles.expiredTitle}>Pending Organization Verification</Text>
+            <Text style={styles.expiredSubtitle}>
+              Ask {orgLabel} to approve your volunteer account before claiming donations.
+            </Text>
           </View>
-
-          {/* Small dot marker */}
-          <View style={styles.mapDotMarker} />
+          <TouchableOpacity activeOpacity={0.7} onPress={refreshUserProfile}>
+            <Text style={styles.compactLink}>Refresh</Text>
+          </TouchableOpacity>
         </View>
-
-        <Text style={styles.mapFooterText}>Area overview · 5 km radius</Text>
-      </View>
+      )}
 
       {/* Filter Chips */}
       <View style={styles.filtersRow}>
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() => setSelectedFilter('best')}
+          onPress={() => setSelectedFilter('all')}
           style={[
             styles.filterChip,
-            selectedFilter === 'best' ? styles.filterChipActive : styles.filterChipInactive,
+            selectedFilter === 'all' ? styles.filterChipActive : styles.filterChipInactive,
           ]}>
           <Feather
             name="sliders"
             size={12}
-            color={selectedFilter === 'best' ? AmanahColors.primary : AmanahColors.textSecondary}
+            color={selectedFilter === 'all' ? AmanahColors.primary : AmanahColors.textSecondary}
           />
           <Text
             style={[
               styles.filterChipText,
-              selectedFilter === 'best' && styles.filterChipTextActive,
+              selectedFilter === 'all' && styles.filterChipTextActive,
             ]}>
-            Best match
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setSelectedFilter('5km')}
-          style={[
-            styles.filterChip,
-            selectedFilter === '5km' ? styles.filterChipActive : styles.filterChipInactive,
-          ]}>
-          <Text
-            style={[
-              styles.filterChipText,
-              selectedFilter === '5km' && styles.filterChipTextActive,
-            ]}>
-            Within 5 km
+            All available
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => setSelectedFilter('soon')}
-          style={[styles.filterChip, styles.filterChipAmber]}>
-          <Text style={styles.filterChipTextAmber}>Collect soon</Text>
+          style={[
+            styles.filterChip,
+            selectedFilter === 'soon' ? styles.filterChipActive : styles.filterChipAmber,
+          ]}>
+          <Text
+            style={[
+              styles.filterChipTextAmber,
+              selectedFilter === 'soon' && styles.filterChipTextActive,
+            ]}>
+            Collect soon
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -131,15 +99,12 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
       <View style={styles.listHeaderRow}>
         <View>
           <Text style={styles.listHeaderTitle}>
-            {activeRescues.length} {activeRescues.length === 1 ? 'rescue' : 'rescues'} near you
+            {activeRescues.length} {activeRescues.length === 1 ? 'listing' : 'listings'} available
           </Text>
           <Text style={styles.listHeaderSubtitle}>
-            Matched by distance, deadline, quantity & partner capacity.
+            Sorted by newest · Pickup addresses shown per listing.
           </Text>
         </View>
-        <TouchableOpacity activeOpacity={0.7}>
-          <Text style={styles.listViewToggle}>List view</Text>
-        </TouchableOpacity>
       </View>
 
       {/* Rescue Card 1 (Main/Hero) */}
@@ -171,25 +136,23 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
             <Text style={styles.rescueCardTitle}>{mainRescue.title}</Text>
             <Text style={styles.rescueCardSubtitle}>{mainRescue.subtitle}</Text>
 
-            {/* Logistics meta */}
+            {/* Pickup Address */}
             <View style={styles.metaRow}>
               <Ionicons name="location-outline" size={14} color={AmanahColors.textSecondary} />
-              <Text style={styles.metaText}>
-                {mainRescue.pickupDistance} · {mainRescue.pickupLocation}
-              </Text>
+              <Text style={styles.metaText}>{mainRescue.pickupLocation}</Text>
             </View>
 
-            {/* Receiving Partner */}
+            {/* Distribution Info */}
             <View style={styles.partnerRow}>
               <Ionicons name="shield-checkmark-outline" size={14} color={AmanahColors.primary} />
               <Text style={styles.partnerText}>
-                {mainRescue.receiverName} can receive all {mainRescue.servings} meals
+                {mainRescue.servings} meals · Ready for organization pickup & distribution
               </Text>
             </View>
 
             {/* View Details Link */}
             <View style={styles.viewDetailsRow}>
-              <Text style={styles.viewDetailsText}>View rescue details</Text>
+              <Text style={styles.viewDetailsText}>View details</Text>
               <Feather name="arrow-up-right" size={16} color={AmanahColors.primary} />
             </View>
           </View>
@@ -198,8 +161,8 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
         <View style={styles.expiredCard}>
           <Ionicons name="cube-outline" size={18} color={AmanahColors.textMuted} />
           <View style={styles.expiredDetails}>
-            <Text style={styles.expiredTitle}>No active rescues right now</Text>
-            <Text style={styles.expiredSubtitle}>Check back soon for new surplus food listings.</Text>
+            <Text style={styles.expiredTitle}>No active surplus listings right now</Text>
+            <Text style={styles.expiredSubtitle}>Check back soon for new donor listings.</Text>
           </View>
         </View>
       )}

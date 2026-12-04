@@ -3,6 +3,13 @@ import * as SecureStore from 'expo-secure-store';
 
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
 
+export type AccountRole = 'donor' | 'volunteer';
+
+const ROLE_BASE_PATH: Record<AccountRole, string> = {
+  donor: '/donors',
+  volunteer: '/volunteers',
+};
+
 const api = create({
   baseURL: API_BASE_URL,
   timeout: 15000,
@@ -24,25 +31,44 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+async function resolveRolePath(role?: AccountRole): Promise<string> {
+  if (role && ROLE_BASE_PATH[role]) {
+    return ROLE_BASE_PATH[role];
+  }
+  try {
+    const savedRole = await SecureStore.getItemAsync('userRole');
+    if (savedRole === 'donor' || savedRole === 'volunteer') {
+      return ROLE_BASE_PATH[savedRole];
+    }
+  } catch {
+    // Ignore secure store read failure
+  }
+  return ROLE_BASE_PATH.donor;
+}
+
 function isEmail(identifier: string): boolean {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(identifier);
 }
 
-async function login(identifier: string | null, password: string, role?: string): Promise<any> {
+async function login(
+  identifier: string | null,
+  password: string,
+  role: AccountRole = 'donor'
+): Promise<any> {
   if (!identifier || !identifier.trim()) {
     throw new Error('Email or phone number is required');
   }
 
   const trimmed = identifier.trim();
   const isEmailId = isEmail(trimmed);
+  const basePath = await resolveRolePath(role);
 
-  const response = await api.post('/user/login', {
+  const response = await api.post(`${basePath}/login`, {
     identifier: trimmed,
     email: isEmailId ? trimmed.toLowerCase() : null,
     phone: !isEmailId ? trimmed : null,
     password: password,
-    role: role,
   });
   return response.data;
 }
@@ -52,31 +78,38 @@ async function register(
   email: string,
   phone: string,
   password: string,
-  role: string,
   address: string
 ): Promise<any> {
   if (!email && !phone) {
     throw new Error('Email or phone number is required');
   }
 
-  const response = await api.post('/user/register', {
+  const response = await api.post('/donors/register', {
     name: name.trim(),
     email: email ? email.trim().toLowerCase() : null,
     phone: phone ? phone.trim() : null,
     password: password,
-    role: role,
     address: address,
   });
   return response.data;
 }
 
-async function updateProfile(data: {
-  name?: string;
-  phone?: string;
-  address?: string;
-  role?: string;
-}): Promise<any> {
-  const response = await api.patch('/user/me', data);
+async function getMe(role?: AccountRole): Promise<any> {
+  const basePath = await resolveRolePath(role);
+  const response = await api.get(`${basePath}/me`);
+  return response.data;
+}
+
+async function updateProfile(
+  data: {
+    name?: string;
+    phone?: string;
+    address?: string;
+  },
+  role?: AccountRole
+): Promise<any> {
+  const basePath = await resolveRolePath(role);
+  const response = await api.patch(`${basePath}/me`, data);
   return response.data;
 }
 
@@ -126,7 +159,7 @@ async function getDonations(): Promise<any> {
   return response.data;
 }
 
-// Get donations created by the current authenticated user
+// Get donations created by donor or claimed by volunteer
 async function getMyDonations(): Promise<any> {
   const response = await api.get('/donations/my');
   return response.data;
@@ -144,6 +177,7 @@ async function updateDonationStatus(
 export {
   login,
   register,
+  getMe,
   updateProfile,
   createDonation,
   updateDonation,

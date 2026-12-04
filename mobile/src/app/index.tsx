@@ -63,10 +63,10 @@ export default function AppMainScreen() {
     }
   } else {
     if (volunteerSubScreen === 'details') {
-      backTitle = 'Nearby rescues';
+      backTitle = 'Available surplus';
       onBack = () => setVolunteerSubScreen(null);
     } else if (volunteerSubScreen === 'activeRescue') {
-      backTitle = 'My rescues';
+      backTitle = 'Claims';
       onBack = () => setVolunteerSubScreen(null);
     }
   }

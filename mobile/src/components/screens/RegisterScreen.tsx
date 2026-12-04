@@ -12,17 +12,16 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
 import { register as registerApi, API_BASE_URL } from '@/lib/api';
-import { useApp, UserRole } from '@/context/AppContext';
+import { useApp } from '@/context/AppContext';
 
 interface RegisterScreenProps {
   onNavigateToLogin?: () => void;
 }
 
 export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
-  const [selectedRole, setSelectedRole] = useState<UserRole>('donor');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -42,7 +41,7 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
     const trimmedAddress = address.trim();
 
     if (!trimmedName) {
-      Alert.alert('Required Field', 'Please enter your full name or organization name.');
+      Alert.alert('Required Field', 'Please enter your donor or business name.');
       return;
     }
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -54,7 +53,7 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
       return;
     }
     if (!trimmedAddress) {
-      Alert.alert('Required Field', 'Please enter your address or pickup area.');
+      Alert.alert('Required Field', 'Please enter your pickup address.');
       return;
     }
     if (!password || password.length < 6) {
@@ -73,15 +72,11 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
         trimmedEmail,
         trimmedPhone,
         password,
-        selectedRole,
         trimmedAddress
       );
 
       if (res?.token) {
-        const userRole = (res.user?.role === 'donor' || res.user?.role === 'volunteer')
-          ? res.user.role
-          : selectedRole;
-        await login(res.token, userRole, res.user);
+        await login(res.token, 'donor', res.user);
       } else {
         Alert.alert('Registration Failed', res?.message || 'Could not complete registration.');
       }
@@ -122,71 +117,32 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
 
           {/* Hero Typography */}
           <View style={styles.heroSection}>
-            <Text style={styles.headline}>Join Amanah.</Text>
+            <Text style={styles.headline}>Join as a Donor.</Text>
             <Text style={styles.headline}>A shared trust.</Text>
             <Text style={styles.subGreeting}>
-              Create an account to manage surplus food donations or volunteer to rescue meals across Lahore.
+              Create a donor account to share surplus food with verified partner organizations.
             </Text>
           </View>
 
-          {/* Role / Persona Selector */}
-          <View style={styles.roleTabsContainer}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setSelectedRole('donor')}
-              style={[
-                styles.roleTab,
-                selectedRole === 'donor' && styles.roleTabActive,
-              ]}>
-              <MaterialCommunityIcons
-                name="silverware-fork-knife"
-                size={16}
-                color={selectedRole === 'donor' ? AmanahColors.primary : AmanahColors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.roleTabText,
-                  selectedRole === 'donor' && styles.roleTabTextActive,
-                ]}>
-                Food Donor
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setSelectedRole('volunteer')}
-              style={[
-                styles.roleTab,
-                selectedRole === 'volunteer' && styles.roleTabActive,
-              ]}>
-              <MaterialCommunityIcons
-                name="bike-fast"
-                size={16}
-                color={selectedRole === 'volunteer' ? AmanahColors.primary : AmanahColors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.roleTabText,
-                  selectedRole === 'volunteer' && styles.roleTabTextActive,
-                ]}>
-                Volunteer Courier
-              </Text>
-            </TouchableOpacity>
+          {/* Info Note */}
+          <View style={styles.infoBanner}>
+            <Ionicons name="information-circle-outline" size={16} color={AmanahColors.primary} />
+            <Text style={styles.infoBannerText}>
+              Volunteers sign in using credentials created by their organization.
+            </Text>
           </View>
 
           {/* Registration Form Card */}
           <View style={styles.formCard}>
-            {/* Full Name */}
+            {/* Donor / Business Name */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>
-                {selectedRole === 'donor' ? 'Organization or Donor Name' : 'Full Name'}
-              </Text>
+              <Text style={styles.fieldLabel}>Donor / Business Name</Text>
               <View style={styles.inputContainer}>
                 <Feather name="user" size={16} color={AmanahColors.textMuted} style={styles.inputIcon} />
                 <TextInput
                   value={name}
                   onChangeText={setName}
-                  placeholder={selectedRole === 'donor' ? 'e.g. Barkat Catering' : 'e.g. Hamza Malik'}
+                  placeholder="e.g. Al-Noor Kitchen"
                   placeholderTextColor={AmanahColors.placeholder}
                   style={styles.inputField}
                   autoCapitalize="words"
@@ -228,11 +184,9 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
               </View>
             </View>
 
-            {/* Address / Location */}
+            {/* Pickup Address */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>
-                {selectedRole === 'donor' ? 'Pickup Address' : 'Area / Neighborhood'}
-              </Text>
+              <Text style={styles.fieldLabel}>Pickup Address</Text>
               <View style={styles.inputContainer}>
                 <Feather name="map-pin" size={16} color={AmanahColors.textMuted} style={styles.inputIcon} />
                 <TextInput
@@ -309,20 +263,18 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <>
-                  <Text style={styles.primaryButtonText}>
-                    {selectedRole === 'donor' ? 'Register as Food Donor' : 'Register as Volunteer'}
-                  </Text>
+                  <Text style={styles.primaryButtonText}>Create Donor Account</Text>
                   <Feather name="arrow-right" size={18} color="#FFFFFF" />
                 </>
               )}
             </TouchableOpacity>
           </View>
 
-          {/* Sign In Footer Link */}
+          {/* Footer Switch to Sign In */}
           <View style={styles.signinFooter}>
             <Text style={styles.signinPrompt}>Already have an account? </Text>
             <TouchableOpacity activeOpacity={0.7} onPress={onNavigateToLogin}>
-              <Text style={styles.signinLink}>Sign In</Text>
+              <Text style={styles.signinLink}>Sign in</Text>
             </TouchableOpacity>
           </View>
 
@@ -330,7 +282,7 @@ export function RegisterScreen({ onNavigateToLogin }: RegisterScreenProps) {
           <View style={styles.trustFooterBox}>
             <Ionicons name="shield-checkmark-outline" size={15} color={AmanahColors.primary} />
             <Text style={styles.trustFooterText}>
-              Amanah coordinates directly with verified welfare kitchens across Lahore. Food condition and dignity first.
+              Amanah connects food donors with verified welfare organizations across Lahore.
             </Text>
           </View>
         </ScrollView>
@@ -349,91 +301,71 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: AmanahColors.background,
   },
   contentContainer: {
     paddingHorizontal: 22,
-    paddingTop: 16,
-    paddingBottom: 40,
+    paddingTop: 18,
+    paddingBottom: 32,
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
     marginBottom: 20,
   },
   logoSquare: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     backgroundColor: AmanahColors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
   },
   brandText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: AmanahColors.primary,
-    letterSpacing: -0.3,
-  },
-  heroSection: {
-    marginBottom: 20,
-  },
-  headline: {
-    fontSize: 26,
+    fontSize: 22,
     fontWeight: '800',
     color: AmanahColors.text,
-    lineHeight: 32,
+    letterSpacing: -0.5,
+  },
+  heroSection: {
+    marginBottom: 14,
+  },
+  headline: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: AmanahColors.text,
+    lineHeight: 33,
     letterSpacing: -0.5,
   },
   subGreeting: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: AmanahColors.textSecondary,
-    lineHeight: 19,
     marginTop: 8,
+    lineHeight: 19,
   },
-  roleTabsContainer: {
-    flexDirection: 'row',
-    backgroundColor: AmanahColors.card,
-    borderRadius: Radius.lg,
-    padding: 4,
-    marginBottom: 18,
-    borderWidth: 1,
-    borderColor: AmanahColors.cardBorder,
-  },
-  roleTab: {
-    flex: 1,
+  infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
-  },
-  roleTabActive: {
+    gap: 8,
     backgroundColor: AmanahColors.primaryLight,
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
   },
-  roleTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: AmanahColors.textSecondary,
-  },
-  roleTabTextActive: {
+  infoBannerText: {
+    flex: 1,
+    fontSize: 11.5,
     color: AmanahColors.primary,
-    fontWeight: '700',
+    fontWeight: '600',
+    lineHeight: 16,
   },
   formCard: {
     backgroundColor: AmanahColors.card,
     borderRadius: Radius.xl,
-    padding: 18,
     borderWidth: 1,
     borderColor: AmanahColors.cardBorder,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 2,
-    marginBottom: 16,
+    padding: 18,
   },
   fieldGroup: {
     marginBottom: 14,
@@ -458,7 +390,7 @@ const styles = StyleSheet.create({
   },
   inputField: {
     flex: 1,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 13.5,
     color: AmanahColors.text,
   },
@@ -469,12 +401,11 @@ const styles = StyleSheet.create({
     backgroundColor: AmanahColors.primary,
     borderRadius: Radius.lg,
     paddingVertical: 14,
-    paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    marginTop: 8,
+    marginTop: 6,
   },
   primaryButtonDisabled: {
     opacity: 0.7,

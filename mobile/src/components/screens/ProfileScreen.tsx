@@ -15,7 +15,7 @@ import { useApp } from '@/context/AppContext';
 import { updateProfile } from '@/lib/api';
 
 export function ProfileScreen() {
-  const { role, setRole, logout, currentUser, updateCurrentUser } = useApp();
+  const { role, logout, currentUser, updateCurrentUser } = useApp();
 
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(currentUser?.name || '');
@@ -46,11 +46,14 @@ export function ProfileScreen() {
 
     setIsSaving(true);
     try {
-      const res = await updateProfile({
-        name: name.trim(),
-        phone: phone.trim(),
-        address: address.trim(),
-      });
+      const res = await updateProfile(
+        {
+          name: name.trim(),
+          phone: phone.trim(),
+          address: address.trim(),
+        },
+        role
+      );
       if (res?.user) {
         await updateCurrentUser(res.user);
       }
@@ -87,10 +90,15 @@ export function ProfileScreen() {
           </Text>
         </View>
         <Text style={styles.profileName}>{currentUser?.name || 'Amanah User'}</Text>
+        {currentUser?.organizationName && (
+          <Text style={[styles.profileAffiliation, { fontWeight: '700', color: AmanahColors.primary }]}>
+            {currentUser.organizationName}
+          </Text>
+        )}
         <Text style={styles.profileAffiliation}>
           {currentUser?.email ||
             currentUser?.phone ||
-            (role === 'donor' ? 'Food Donor' : 'Volunteer Courier')}
+            (role === 'donor' ? 'Food Donor' : 'Organization Volunteer')}
         </Text>
 
         {currentUser?.phone && (
@@ -102,8 +110,22 @@ export function ProfileScreen() {
 
         <View style={styles.profileActionsRow}>
           <View style={styles.verifiedBadge}>
-            <Ionicons name="shield-checkmark" size={13} color={AmanahColors.primary} />
-            <Text style={styles.verifiedBadgeText}>Verified Identity</Text>
+            <Ionicons
+              name={
+                role === 'volunteer' && !currentUser?.isVerified
+                  ? 'time-outline'
+                  : 'shield-checkmark'
+              }
+              size={13}
+              color={AmanahColors.primary}
+            />
+            <Text style={styles.verifiedBadgeText}>
+              {role === 'volunteer'
+                ? currentUser?.isVerified
+                  ? 'Verified Volunteer'
+                  : 'Pending Org Verification'
+                : 'Verified Donor'}
+            </Text>
           </View>
 
           <TouchableOpacity
@@ -123,12 +145,14 @@ export function ProfileScreen() {
         <View style={styles.editCard}>
           <Text style={styles.editCardTitle}>Edit Profile Details</Text>
 
-          <Text style={styles.fieldLabel}>Full Name / Organization</Text>
+          <Text style={styles.fieldLabel}>
+            {role === 'donor' ? 'Donor / Business Name' : 'Volunteer Full Name'}
+          </Text>
           <TextInput
             style={styles.textInput}
             value={name}
             onChangeText={setName}
-            placeholder="Your name or organization"
+            placeholder="Your name"
             placeholderTextColor={AmanahColors.placeholder}
           />
 
@@ -180,55 +204,22 @@ export function ProfileScreen() {
         </View>
       )}
 
-      {/* Role Switcher */}
+      {/* Account Type Badge Card (locked to registered role) */}
       <View style={styles.roleSwitchCard}>
-        <Text style={styles.switchTitle}>Switch Perspective</Text>
+        <Text style={styles.switchTitle}>Account Type</Text>
         <Text style={styles.switchDesc}>
-          Experience the Amanah platform as a food donor or volunteer rescue courier.
+          Donor and volunteer accounts are separate. Organization accounts are managed via the web dashboard.
         </Text>
 
-        <View style={styles.switchButtonGroup}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setRole('donor')}
-            style={[
-              styles.switchOption,
-              role === 'donor' && styles.switchOptionActive,
-            ]}>
-            <MaterialCommunityIcons
-              name="silverware-fork-knife"
-              size={16}
-              color={role === 'donor' ? '#FFFFFF' : AmanahColors.textSecondary}
-            />
-            <Text
-              style={[
-                styles.switchOptionText,
-                role === 'donor' && styles.switchOptionTextActive,
-              ]}>
-              Donor Mode
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setRole('volunteer')}
-            style={[
-              styles.switchOption,
-              role === 'volunteer' && styles.switchOptionActive,
-            ]}>
-            <MaterialCommunityIcons
-              name="bike-fast"
-              size={16}
-              color={role === 'volunteer' ? '#FFFFFF' : AmanahColors.textSecondary}
-            />
-            <Text
-              style={[
-                styles.switchOptionText,
-                role === 'volunteer' && styles.switchOptionTextActive,
-              ]}>
-              Volunteer Mode
-            </Text>
-          </TouchableOpacity>
+        <View style={[styles.switchOption, styles.switchOptionActive]}>
+          <MaterialCommunityIcons
+            name={role === 'donor' ? 'silverware-fork-knife' : 'account-check-outline'}
+            size={16}
+            color="#FFFFFF"
+          />
+          <Text style={[styles.switchOptionText, styles.switchOptionTextActive]}>
+            {role === 'donor' ? 'Food Donor Account' : 'Organization Volunteer Account'}
+          </Text>
         </View>
       </View>
 
@@ -255,7 +246,7 @@ export function ProfileScreen() {
         <TouchableOpacity
           style={styles.menuItem}
           onPress={() =>
-            Alert.alert('Notifications', 'Push alerts enabled for rescues within 5 km.')
+            Alert.alert('Notifications', 'Alerts enabled for new food surplus listings.')
           }>
           <Ionicons name="notifications-outline" size={18} color={AmanahColors.text} />
           <Text style={styles.menuLabel}>Notifications & Alerts</Text>
@@ -281,7 +272,7 @@ export function ProfileScreen() {
             Alert.alert('Help & Dispatch', 'Call 24/7 volunteer hotline at 042-111-AMANAH')
           }>
           <Ionicons name="help-circle-outline" size={18} color={AmanahColors.text} />
-          <Text style={styles.menuLabel}>Help & Courier Support</Text>
+          <Text style={styles.menuLabel}>Help & Support</Text>
           <Feather name="chevron-right" size={16} color={AmanahColors.textMuted} />
         </TouchableOpacity>
 

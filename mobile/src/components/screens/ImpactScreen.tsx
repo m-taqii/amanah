@@ -5,13 +5,11 @@ import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 
 export function ImpactScreen() {
-  const { role, myDonations, rescues } = useApp();
-  const relevantList =
-    role === 'donor'
-      ? myDonations
-      : rescues.filter((r) => r.status === 'claimed' || r.status === 'collected' || r.status === 'delivered');
+  const { role, myDonations, currentUser } = useApp();
+  const relevantList = myDonations;
   const totalMeals = relevantList.reduce((sum, item) => sum + (item.servings || 0), 0);
   const co2Kg = Math.round(totalMeals * 0.42);
+  const orgName = currentUser?.organizationName || currentUser?.name || 'Your Organization';
 
   return (
     <ScrollView
@@ -48,27 +46,21 @@ export function ImpactScreen() {
         </View>
       </View>
 
-      {/* Distribution Centers */}
-      <Text style={styles.sectionTitle}>Partner Distribution Centers</Text>
+      {/* Organization Summary */}
+      <Text style={styles.sectionTitle}>
+        {role === 'donor' ? 'Your Contribution Account' : 'Distributing Organization'}
+      </Text>
 
       <View style={styles.partnerItem}>
         <View style={styles.partnerIcon}>
           <MaterialCommunityIcons name="home-heart" size={18} color={AmanahColors.primary} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.partnerName}>Rehmat Community Kitchen</Text>
-          <Text style={styles.partnerDetail}>Model Town · 520 meals distributed</Text>
-        </View>
-        <Ionicons name="checkmark-circle" size={16} color={AmanahColors.success} />
-      </View>
-
-      <View style={styles.partnerItem}>
-        <View style={styles.partnerIcon}>
-          <MaterialCommunityIcons name="home-heart" size={18} color={AmanahColors.primary} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.partnerName}>Edhi Foundation Gulberg</Text>
-          <Text style={styles.partnerDetail}>Main Market · 240 meals distributed</Text>
+          <Text style={styles.partnerName}>{orgName}</Text>
+          <Text style={styles.partnerDetail}>
+            {totalMeals} meals across {relevantList.length}{' '}
+            {relevantList.length === 1 ? 'listing' : 'listings'}
+          </Text>
         </View>
         <Ionicons name="checkmark-circle" size={16} color={AmanahColors.success} />
       </View>
