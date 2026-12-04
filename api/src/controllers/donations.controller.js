@@ -9,6 +9,7 @@ import {
   deleteDonation as deleteDonationRepo,
 } from "../repositories/donations.repo.js";
 import { uploadImage as uploadToImageKit } from "../services/imageUpload.service.js";
+import { sortDonations } from "../lib/donationSort.helper.js";
 
 const VALID_STATUSES = ["available", "claimed", "expired"];
 
@@ -75,10 +76,11 @@ async function createDonation(req, res) {
   }
 }
 
-// Get all donations
+// Get all donations (defaults to expiry-priority MinHeap sorting: soonest expiring first)
 async function getDonations(req, res) {
   try {
-    const donations = await findAllDonations();
+    const sortMode = typeof req.query?.sort === "string" ? req.query.sort : "soonest";
+    const donations = sortDonations(await findAllDonations(), sortMode);
     return res.status(200).json({ donations });
   } catch (error) {
     console.error("Get donations error:", error);
@@ -103,7 +105,8 @@ async function getUserDonations(req, res) {
     } else {
       donations = await findDonationsByDonorId(parsedId);
     }
-    return res.status(200).json({ donations });
+    const sortMode = typeof req.query?.sort === "string" ? req.query.sort : "soonest";
+    return res.status(200).json({ donations: sortDonations(donations, sortMode) });
   } catch (error) {
     console.error("Get user donations error:", error);
     return res.status(500).json({ message: "Internal server error" });
