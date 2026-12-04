@@ -2,7 +2,9 @@ import {
   createDonation as createDonationRepo,
   findAllDonations,
   findDonationById,
-  findDonationsByUserId,
+  findDonationsByDonorId,
+  findDonationsClaimedByVolunteerId,
+  findDonationsClaimedByOrganizationId,
   updateDonation as updateDonationRepo,
   deleteDonation as deleteDonationRepo,
 } from "../repositories/donations.repo.js";
@@ -13,10 +15,13 @@ const VALID_STATUSES = ["available", "claimed", "expired"];
 async function createDonation(req, res) {
   try {
     const { title, amount, pickupLocation, collectBy, notes, status } = req.body;
-    const authenticatedUserId = req.user?.id;
+    const authenticatedDonorId = req.user?.id;
 
-    if (!authenticatedUserId) {
+    if (!authenticatedDonorId) {
       return res.status(401).json({ message: "Authentication required" });
+    }
+    if (req.user?.role !== "donor") {
+      return res.status(403).json({ message: "Only donor accounts can post surplus donations" });
     }
 
     let imageUrl = req.body.imageUrl;
@@ -50,7 +55,7 @@ async function createDonation(req, res) {
     const sanitizedLocation = pickupLocation?.trim() ? pickupLocation.trim().slice(0, 255) : null;
 
     const newDonation = await createDonationRepo({
-      userId: authenticatedUserId,
+      donorId: authenticatedDonorId,
       imageUrl,
       title: title.trim().slice(0, 255),
       amount: parsedAmount,
@@ -81,14 +86,23 @@ async function getDonations(req, res) {
   }
 }
 
-// Get donations created by the authenticated user
+// Get donations owned by donor, claimed by volunteer, or claimed across an organization
 async function getUserDonations(req, res) {
   try {
-    const userId = req.user?.id;
-    if (!userId) {
+    const accountId = req.user?.id;
+    if (!accountId) {
       return res.status(401).json({ message: "Authentication required" });
     }
-    const donations = await findDonationsByUserId(parseInt(userId, 10));
+
+    const parsedId = parseInt(accountId, 10);
+    let donations = [];
+    if (req.user?.role === "volunteer") {
+      donations = await findDonationsClaimedByVolunteerId(parsedId);
+    } else if (req.user?.role === "organization") {
+      donations = await findDonationsClaimedByOrganizationId(parsedId);
+    } else {
+      donations = await findDonationsByDonorId(parsedId);
+    }
     return res.status(200).json({ donations });
   } catch (error) {
     console.error("Get user donations error:", error);
@@ -136,8 +150,8 @@ async function updateDonation(req, res) {
       notes !== undefined ||
       Boolean(req.file);
 
-    if (isEditingDetails && existing.userId !== req.user?.id) {
-      return res.status(403).json({ message: "You can only edit your own donations" });
+    if (isEditingDetails && (req.user?.role !== "donor" || existing.donorId !== req.user?.id)) {
+      return res.status(403).json({ message: "Only the owning donor can edit donation details" });
     }
 
     const updates = {};
@@ -154,8 +168,31 @@ async function updateDonation(req, res) {
           message: `Invalid status. Allowed values: ${VALID_STATUSES.join(", ")}`,
         });
       }
-      if (status === "claimed" && existing.status !== "available" && existing.userId !== req.user?.id) {
-        return res.status(409).json({ message: "Donation is no longer available to claim" });
+      if (status === "claimed") {
+        if (req.user?.role !== "volunteer") {
+          return res.status(403).json({ message: "Only verified organization volunteers can claim donations" });
+        }
+        if (!req.user?.organizationId || !req.user?.organization?.isVerified) {
+          return res.status(403).json({ message: "Your organization must be verified before claiming donations" });
+        }
+        if (!req.user?.isVerified) {
+          return res.status(403).json({
+            message: `Your volunteer account is awaiting verification from ${req.user.organization.name}`,
+          });
+        }
+        if (existing.status !== "available") {
+          return res.status(409).json({ message: "Donation is no longer available to claim" });
+        }
+        updates.claimedBy = req.user.id;
+      } else if (status === "available") {
+        const isOwningDonor = req.user?.role === "donor" && existing.donorId === req.user?.id;
+        const isClaimingVolunteer = req.user?.role === "volunteer" && existing.claimedBy === req.user?.id;
+        if (!isOwningDonor && !isClaimingVolunteer) {
+          return res.status(403).json({ message: "Not authorized to reset this donation status" });
+        }
+        updates.claimedBy = null;
+      } else if (req.user?.role !== "donor" || existing.donorId !== req.user?.id) {
+        return res.status(403).json({ message: "Only the donor can mark a listing expired" });
       }
       updates.status = status;
     }
@@ -203,7 +240,7 @@ async function updateDonation(req, res) {
   }
 }
 
-// Delete donation (owner only)
+// Delete donation (owning donor only)
 async function deleteDonation(req, res) {
   try {
     const id = parseInt(req.params.id, 10);
@@ -216,8 +253,8 @@ async function deleteDonation(req, res) {
       return res.status(404).json({ message: "Donation not found" });
     }
 
-    if (existing.userId !== req.user?.id) {
-      return res.status(403).json({ message: "You can only delete your own donations" });
+    if (req.user?.role !== "donor" || existing.donorId !== req.user?.id) {
+      return res.status(403).json({ message: "Only the owning donor can delete this donation" });
     }
 
     await deleteDonationRepo(id);
