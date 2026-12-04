@@ -1,11 +1,13 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { donationTable } from "../db/schema/donations.js";
-import { usersTable } from "../db/schema/user.js";
+import { donorsTable } from "../db/schema/donor.js";
+import { organizationsTable } from "../db/schema/organization.js";
+import { volunteersTable } from "../db/schema/volunteer.js";
 
-const donationWithDonorSelect = {
+const donationWithPartiesSelect = {
     id: donationTable.id,
-    userId: donationTable.userId,
+    donorId: donationTable.donorId,
     imageUrl: donationTable.imageUrl,
     title: donationTable.title,
     amount: donationTable.amount,
@@ -13,11 +15,16 @@ const donationWithDonorSelect = {
     collectBy: donationTable.collectBy,
     notes: donationTable.notes,
     status: donationTable.status,
+    claimedBy: donationTable.claimedBy,
     createdAt: donationTable.createdAt,
     updatedAt: donationTable.updatedAt,
-    donorName: usersTable.name,
-    donorPhone: usersTable.phone,
-    donorAddress: usersTable.address,
+    donorName: donorsTable.name,
+    donorPhone: donorsTable.phone,
+    donorAddress: donorsTable.address,
+    claimerName: volunteersTable.name,
+    claimerOrganization: organizationsTable.name,
+    claimerPhone: volunteersTable.phone,
+    claimerAddress: organizationsTable.address,
 };
 
 export async function createDonation(donation) {
@@ -32,9 +39,11 @@ export async function createDonation(donation) {
 export async function findAllDonations() {
     try {
         return await db
-            .select(donationWithDonorSelect)
+            .select(donationWithPartiesSelect)
             .from(donationTable)
-            .leftJoin(usersTable, eq(donationTable.userId, usersTable.id))
+            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
             .orderBy(desc(donationTable.createdAt));
     } catch (error) {
         console.error("Error fetching all donations:", error);
@@ -42,16 +51,50 @@ export async function findAllDonations() {
     }
 }
 
-export async function findDonationsByUserId(userId) {
+export async function findDonationsByDonorId(donorId) {
     try {
         return await db
-            .select(donationWithDonorSelect)
+            .select(donationWithPartiesSelect)
             .from(donationTable)
-            .leftJoin(usersTable, eq(donationTable.userId, usersTable.id))
-            .where(eq(donationTable.userId, userId))
+            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
+            .where(eq(donationTable.donorId, donorId))
             .orderBy(desc(donationTable.createdAt));
     } catch (error) {
-        console.error("Error fetching donations by user ID:", error);
+        console.error("Error fetching donations by donor ID:", error);
+        throw error;
+    }
+}
+
+export async function findDonationsClaimedByVolunteerId(volunteerId) {
+    try {
+        return await db
+            .select(donationWithPartiesSelect)
+            .from(donationTable)
+            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
+            .where(eq(donationTable.claimedBy, volunteerId))
+            .orderBy(desc(donationTable.updatedAt));
+    } catch (error) {
+        console.error("Error fetching claimed donations by volunteer ID:", error);
+        throw error;
+    }
+}
+
+export async function findDonationsClaimedByOrganizationId(organizationId) {
+    try {
+        return await db
+            .select(donationWithPartiesSelect)
+            .from(donationTable)
+            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
+            .where(eq(volunteersTable.organizationId, organizationId))
+            .orderBy(desc(donationTable.updatedAt));
+    } catch (error) {
+        console.error("Error fetching claimed donations by organization ID:", error);
         throw error;
     }
 }
@@ -59,9 +102,11 @@ export async function findDonationsByUserId(userId) {
 export async function findDonationById(id) {
     try {
         const res = await db
-            .select(donationWithDonorSelect)
+            .select(donationWithPartiesSelect)
             .from(donationTable)
-            .leftJoin(usersTable, eq(donationTable.userId, usersTable.id))
+            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
             .where(eq(donationTable.id, id));
         return res[0] || null;
     } catch (error) {
@@ -73,9 +118,11 @@ export async function findDonationById(id) {
 export async function findDonationsByStatus(status) {
     try {
         return await db
-            .select(donationWithDonorSelect)
+            .select(donationWithPartiesSelect)
             .from(donationTable)
-            .leftJoin(usersTable, eq(donationTable.userId, usersTable.id))
+            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
             .where(eq(donationTable.status, status))
             .orderBy(desc(donationTable.createdAt));
     } catch (error) {
