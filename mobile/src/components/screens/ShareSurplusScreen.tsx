@@ -233,43 +233,64 @@ export function ShareSurplusScreen({
           : 'A few details help the right people collect it in time.'}
       </Text>
 
-      {/* Stepper badge */}
+      
       <View style={styles.stepperRow}>
         <View style={styles.stepBadgeActive}>
-          <Text style={styles.stepBadgeText}>1. Food & collection</Text>
+          <Text style={styles.stepBadgeText}>Food & collection</Text>
         </View>
-        <Text style={styles.nextStepText}>
-          {isEditing ? 'Save changes anytime' : 'Next: upload & broadcast'}
-        </Text>
       </View>
 
-      {/* Photo Container */}
+      {/* Food Photo Selector */}
       <View style={styles.photoContainer}>
-        <TouchableOpacity activeOpacity={0.85} onPress={handleChoosePhoto}>
-          <Image
-            source={
-              selectedImage
-                ? { uri: selectedImage.uri }
-                : editingDonation?.imageUri || require('@/assets/images/biryani_trays.jpg')
-            }
-            style={styles.photo}
-            resizeMode="cover"
-          />
+        <Text style={styles.fieldLabel}>Food photo{isEditing ? '' : ' · required'}</Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          activeOpacity={0.85}
+          onPress={handleChoosePhoto}
+          style={[
+            styles.photoSelector,
+            (selectedImage || editingDonation?.imageUri) && styles.photoSelectorWithImage,
+          ]}>
+          {selectedImage || editingDonation?.imageUri ? (
+            <>
+              <Image
+                source={
+                  selectedImage
+                    ? { uri: selectedImage.uri }
+                    : editingDonation?.imageUri
+                }
+                style={styles.photo}
+                resizeMode="cover"
+              />
+              <View style={styles.photoChangeBadge}>
+                <Feather name="camera" size={14} color="#FFFFFF" />
+                <Text style={styles.photoChangeText}>
+                  {selectedImage ? 'Change photo' : 'Replace current photo'}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={styles.photoSelectorIcon}>
+                <Feather name="image" size={22} color={AmanahColors.primary} />
+              </View>
+              <Text style={styles.photoSelectorTitle}>Add a food photo</Text>
+              <Text style={styles.photoSelectorHint}>
+                Take a photo or choose one from your gallery
+              </Text>
+              <View style={styles.photoSelectButton}>
+                <Feather name="plus" size={14} color={AmanahColors.primary} />
+                <Text style={styles.photoSelectButtonText}>Select image</Text>
+              </View>
+            </>
+          )}
         </TouchableOpacity>
-        <View style={styles.photoMetaRow}>
-          <Text style={styles.photoMetaText}>
-            {selectedImage
-              ? 'New photo selected · ready to upload'
-              : isEditing
-              ? 'Current food photo · tap to replace (optional)'
-              : 'Tap photo or Select photo to attach a real food photo'}
-          </Text>
-          <TouchableOpacity activeOpacity={0.7} onPress={handleChoosePhoto}>
-            <Text style={styles.changePhotoText}>
-              {selectedImage || isEditing ? 'Change' : 'Select photo'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        {selectedImage && (
+          <Text style={styles.photoStatusText}>New photo selected · ready to upload</Text>
+        )}
+        {isEditing && !selectedImage && (
+          <Text style={styles.photoStatusText}>Your current photo will be kept unless replaced.</Text>
+        )}
       </View>
 
       {/* Donation Title Field */}
@@ -509,27 +530,84 @@ const styles = StyleSheet.create({
   photoContainer: {
     marginBottom: 18,
   },
+  photoSelector: {
+    minHeight: 168,
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: AmanahColors.inputBorder,
+    backgroundColor: AmanahColors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+    overflow: 'hidden',
+  },
+  photoSelectorWithImage: {
+    borderStyle: 'solid',
+    borderWidth: 0,
+    padding: 0,
+  },
   photo: {
     width: '100%',
-    height: 150,
+    height: 180,
     borderRadius: Radius.lg,
-    marginBottom: 6,
   },
-  photoMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  photoSelectorIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: Radius.full,
+    backgroundColor: AmanahColors.primaryLight,
     alignItems: 'center',
-    paddingHorizontal: 2,
+    justifyContent: 'center',
+    marginBottom: 10,
   },
-  photoMetaText: {
-    fontSize: 11,
+  photoSelectorTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: AmanahColors.text,
+  },
+  photoSelectorHint: {
+    fontSize: 11.5,
     color: AmanahColors.textSecondary,
-    flex: 1,
+    marginTop: 4,
   },
-  changePhotoText: {
+  photoSelectButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
+    backgroundColor: AmanahColors.primaryLight,
+  },
+  photoSelectButtonText: {
     fontSize: 11.5,
     fontWeight: '700',
     color: AmanahColors.primary,
+  },
+  photoChangeBadge: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    borderRadius: Radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  photoChangeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  photoStatusText: {
+    fontSize: 11,
+    color: AmanahColors.textSecondary,
+    marginTop: 6,
+    paddingHorizontal: 2,
   },
   fieldGroup: {
     marginBottom: 14,
