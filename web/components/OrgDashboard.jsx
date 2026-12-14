@@ -37,6 +37,37 @@ function isExpiringUrgently(value, windowMinutes = 90) {
   return remaining > 0 && remaining <= windowMinutes * 60 * 1000;
 }
 
+function getClaimStatusMeta(item) {
+  if (item.status === "rejected") {
+    return {
+      label: "Rejected at pickup",
+      className: "bg-[#FEE2E2] text-[#B91C1C]",
+    };
+  }
+  if (item.status === "delivered") {
+    return {
+      label: "Delivered",
+      className: "bg-[#E5F4EC] text-[#207A51]",
+    };
+  }
+  if (item.status === "collected") {
+    return {
+      label: "OTP verified · Collected",
+      className: "bg-[#E5F4EC] text-[#207A51]",
+    };
+  }
+  if (item.isOtpVerified) {
+    return {
+      label: "OTP verified · Inspecting",
+      className: "bg-[#FEF2E2] text-[#B5681E]",
+    };
+  }
+  return {
+    label: "Awaiting pickup OTP",
+    className: "bg-[#FEF2E2] text-[#B5681E]",
+  };
+}
+
 export function OrgDashboard({ initialOrg, onLogout }) {
   const [org, setOrg] = useState(initialOrg);
   const [activeTab, setActiveTab] = useState("volunteers");
@@ -620,41 +651,56 @@ export function OrgDashboard({ initialOrg, onLogout }) {
               </div>
             ) : (
               <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {claims.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex gap-4 rounded-2xl border border-[#EDEBE2] bg-[#F7F5EE]/60 p-4"
-                  >
-                    {item.imageUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        className="h-20 w-20 shrink-0 rounded-xl object-cover"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="truncate text-sm font-bold text-[#192621]">
-                          {item.title}
-                        </h3>
-                        <span className="shrink-0 rounded-full bg-[#E3ECE6] px-2.5 py-0.5 text-[11px] font-bold text-[#144D3D]">
-                          {item.amount} meals
-                        </span>
+                {claims.map((item) => {
+                  const statusMeta = getClaimStatusMeta(item);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex gap-4 rounded-2xl border border-[#EDEBE2] bg-[#F7F5EE]/60 p-4"
+                    >
+                      {item.imageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.imageUrl}
+                          alt={item.title}
+                          className="h-20 w-20 shrink-0 rounded-xl object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="truncate text-sm font-bold text-[#192621]">
+                            {item.title}
+                          </h3>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.className}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                            <span className="rounded-full bg-[#E3ECE6] px-2.5 py-0.5 text-[11px] font-bold text-[#144D3D]">
+                              {item.amount} meals
+                            </span>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-xs text-[#5C6D63]">
+                          Donor: {item.donorName || "Donor"} ({item.donorPhone || "N/A"})
+                        </p>
+                        <p className="truncate text-xs text-[#5C6D63]">
+                          Pickup: {item.pickupLocation || item.donorAddress}
+                        </p>
+                        <p className="mt-1 text-xs font-semibold text-[#144D3D]">
+                          Claimed by: {item.claimerName || "Volunteer"} · Collect by{" "}
+                          {formatDateTime(item.collectBy)}
+                        </p>
+                        {item.status === "rejected" && item.rejectionReason && (
+                          <p className="mt-1.5 rounded-lg bg-[#FEF2E2] px-2.5 py-1.5 text-xs font-medium text-[#B91C1C]">
+                            Rejection reason: {item.rejectionReason}
+                          </p>
+                        )}
                       </div>
-                      <p className="mt-1 text-xs text-[#5C6D63]">
-                        Donor: {item.donorName || "Donor"} ({item.donorPhone || "N/A"})
-                      </p>
-                      <p className="truncate text-xs text-[#5C6D63]">
-                        Pickup: {item.pickupLocation || item.donorAddress}
-                      </p>
-                      <p className="mt-1 text-xs font-semibold text-[#144D3D]">
-                        Claimed by: {item.claimerName || "Volunteer"} · Collect by{" "}
-                        {formatDateTime(item.collectBy)}
-                      </p>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
