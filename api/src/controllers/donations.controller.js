@@ -10,8 +10,14 @@ import {
 } from "../repositories/donations.repo.js";
 import { uploadImage as uploadToImageKit } from "../services/imageUpload.service.js";
 import { sortDonations } from "../lib/donationSort.helper.js";
-
-const VALID_STATUSES = ["available", "claimed", "expired"];
+import {
+  VALID_DONATION_STATUSES,
+  generatePickupOtp,
+  serializeDonationForUser,
+  verifyClaimingVolunteerAccess,
+  ensureMissingPickupOtps,
+  isOtpMatch,
+} from "../lib/donation.helper.js";
 
 async function createDonation(req, res) {
   try {
@@ -51,7 +57,7 @@ async function createDonation(req, res) {
       return res.status(400).json({ message: "Invalid date format for collectBy" });
     }
 
-    const normalizedStatus = VALID_STATUSES.includes(status) ? status : "available";
+    const normalizedStatus = VALID_DONATION_STATUSES.includes(status) ? status : "available";
     const sanitizedNotes = notes?.trim() ? notes.trim().slice(0, 255) : null;
     const sanitizedLocation = pickupLocation?.trim() ? pickupLocation.trim().slice(0, 255) : null;
 
@@ -64,11 +70,15 @@ async function createDonation(req, res) {
       collectBy: collectByDate,
       notes: sanitizedNotes,
       status: normalizedStatus,
+      pickupOtp: generatePickupOtp(),
     });
+
+    const createdRecord = Array.isArray(newDonation) ? newDonation[0] : newDonation;
+    const fullCreated = createdRecord?.id ? await findDonationById(createdRecord.id) : createdRecord;
 
     return res.status(201).json({
       message: "Donation created successfully",
-      donation: newDonation[0] || newDonation,
+      donation: serializeDonationForUser(fullCreated, req.user),
     });
   } catch (error) {
     console.error("Create donation error:", error);
@@ -80,7 +90,9 @@ async function createDonation(req, res) {
 async function getDonations(req, res) {
   try {
     const sortMode = typeof req.query?.sort === "string" ? req.query.sort : "soonest";
-    const donations = sortDonations(await findAllDonations(), sortMode);
+    const rows = await ensureMissingPickupOtps(await findAllDonations(), updateDonationRepo);
+    const sorted = sortDonations(rows, sortMode);
+    const donations = sorted.map((d) => serializeDonationForUser(d, req.user));
     return res.status(200).json({ donations });
   } catch (error) {
     console.error("Get donations error:", error);
@@ -105,8 +117,12 @@ async function getUserDonations(req, res) {
     } else {
       donations = await findDonationsByDonorId(parsedId);
     }
+    await ensureMissingPickupOtps(donations, updateDonationRepo);
     const sortMode = typeof req.query?.sort === "string" ? req.query.sort : "soonest";
-    return res.status(200).json({ donations: sortDonations(donations, sortMode) });
+    const serialized = sortDonations(donations, sortMode).map((d) =>
+      serializeDonationForUser(d, req.user)
+    );
+    return res.status(200).json({ donations: serialized });
   } catch (error) {
     console.error("Get user donations error:", error);
     return res.status(500).json({ message: "Internal server error" });
@@ -124,7 +140,8 @@ async function getDonation(req, res) {
     if (!donation) {
       return res.status(404).json({ message: "Donation not found" });
     }
-    return res.status(200).json({ donation });
+    await ensureMissingPickupOtps([donation], updateDonationRepo);
+    return res.status(200).json({ donation: serializeDonationForUser(donation, req.user) });
   } catch (error) {
     console.error("Get donation error:", error);
     return res.status(500).json({ message: "Internal server error" });
@@ -166,9 +183,9 @@ async function updateDonation(req, res) {
     }
 
     if (status !== undefined) {
-      if (!VALID_STATUSES.includes(status)) {
+      if (!VALID_DONATION_STATUSES.includes(status)) {
         return res.status(400).json({
-          message: `Invalid status. Allowed values: ${VALID_STATUSES.join(", ")}`,
+          message: `Invalid status. Allowed values: ${VALID_DONATION_STATUSES.join(", ")}`,
         });
       }
       if (status === "claimed") {
@@ -187,13 +204,40 @@ async function updateDonation(req, res) {
           return res.status(409).json({ message: "Donation is no longer available to claim" });
         }
         updates.claimedBy = req.user.id;
+        updates.pickupOtp = existing.pickupOtp || generatePickupOtp();
+        updates.otpVerifiedAt = null;
+        updates.rejectionReason = null;
+        updates.rejectedAt = null;
+      } else if (status === "collected" || status === "rejected") {
+        return res.status(400).json({
+          message: "Use pickup OTP verification and pickup decision endpoints before accepting or rejecting",
+        });
+      } else if (status === "delivered") {
+        const authError = verifyClaimingVolunteerAccess(existing, req.user);
+        if (authError) {
+          return res.status(authError.status).json({ message: authError.message });
+        }
+        if (existing.status !== "collected") {
+          return res.status(409).json({
+            message: "Donation must be collected via OTP inspection before marking delivered",
+          });
+        }
       } else if (status === "available") {
         const isOwningDonor = req.user?.role === "donor" && existing.donorId === req.user?.id;
         const isClaimingVolunteer = req.user?.role === "volunteer" && existing.claimedBy === req.user?.id;
         if (!isOwningDonor && !isClaimingVolunteer) {
           return res.status(403).json({ message: "Not authorized to reset this donation status" });
         }
+        if (existing.status !== "claimed" && existing.status !== "available") {
+          return res.status(409).json({
+            message: "Cannot reopen a donation once collected, delivered, or rejected",
+          });
+        }
         updates.claimedBy = null;
+        updates.otpVerifiedAt = null;
+        updates.pickupOtp = existing.pickupOtp || generatePickupOtp();
+        updates.rejectionReason = null;
+        updates.rejectedAt = null;
       } else if (req.user?.role !== "donor" || existing.donorId !== req.user?.id) {
         return res.status(403).json({ message: "Only the donor can mark a listing expired" });
       }
@@ -235,7 +279,7 @@ async function updateDonation(req, res) {
     const updated = await findDonationById(id);
     return res.status(200).json({
       message: "Donation updated successfully",
-      donation: updated,
+      donation: serializeDonationForUser(updated, req.user),
     });
   } catch (error) {
     console.error("Update donation error:", error);
@@ -268,6 +312,121 @@ async function deleteDonation(req, res) {
   }
 }
 
+// Verify 6-digit donor pickup OTP provided to claiming volunteer at pickup location
+async function verifyPickupOtp(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      return res.status(400).json({ message: "Invalid donation ID" });
+    }
+
+    const existing = await findDonationById(id);
+    if (!existing) {
+      return res.status(404).json({ message: "Donation not found" });
+    }
+
+    const authError = verifyClaimingVolunteerAccess(existing, req.user);
+    if (authError) {
+      return res.status(authError.status).json({ message: authError.message });
+    }
+
+    if (existing.status !== "claimed") {
+      return res.status(409).json({
+        message: "Pickup OTP can only be verified while the donation is claimed",
+      });
+    }
+
+    const submittedOtp = String(req.body?.otp ?? "").trim();
+    if (!isOtpMatch(existing.pickupOtp, submittedOtp)) {
+      return res.status(400).json({
+        message: "Invalid OTP. Please ask the donor for the 6-digit pickup code.",
+      });
+    }
+
+    await updateDonationRepo(id, {
+      otpVerifiedAt: existing.otpVerifiedAt || new Date(),
+    });
+    const updated = await findDonationById(id);
+
+    return res.status(200).json({
+      message: "OTP verified. Inspect the food quality and choose Accept or Reject.",
+      donation: serializeDonationForUser(updated, req.user),
+    });
+  } catch (error) {
+    console.error("Verify pickup OTP error:", error);
+    return res.status(500).json({ message: error.message || "Internal server error" });
+  }
+}
+
+// Volunteer accepts or rejects the donation after OTP verification at pickup
+async function submitPickupDecision(req, res) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      return res.status(400).json({ message: "Invalid donation ID" });
+    }
+
+    const existing = await findDonationById(id);
+    if (!existing) {
+      return res.status(404).json({ message: "Donation not found" });
+    }
+
+    const authError = verifyClaimingVolunteerAccess(existing, req.user);
+    if (authError) {
+      return res.status(authError.status).json({ message: authError.message });
+    }
+
+    if (existing.status !== "claimed") {
+      return res.status(409).json({
+        message: "Pickup decision can only be submitted while the donation is claimed",
+      });
+    }
+
+    if (!existing.otpVerifiedAt) {
+      return res.status(400).json({
+        message: "Verify the donor's pickup OTP before accepting or rejecting the donation",
+      });
+    }
+
+    const decision = String(req.body?.decision ?? "").trim().toLowerCase();
+    if (decision === "accept") {
+      await updateDonationRepo(id, { status: "collected" });
+      const updated = await findDonationById(id);
+      return res.status(200).json({
+        message: "Donation accepted and marked as collected",
+        donation: serializeDonationForUser(updated, req.user),
+      });
+    }
+
+    if (decision === "reject") {
+      const reason = String(req.body?.reason ?? "").trim();
+      if (reason.length < 3) {
+        return res.status(400).json({
+          message: "Please provide a clear reason for rejecting this food (e.g. bad smell, spoiled)",
+        });
+      }
+
+      await updateDonationRepo(id, {
+        status: "rejected",
+        rejectionReason: reason.slice(0, 500),
+        rejectedAt: new Date(),
+      });
+      const updated = await findDonationById(id);
+      return res.status(200).json({
+        message: "Donation rejected with reason recorded",
+        donation: serializeDonationForUser(updated, req.user),
+      });
+    }
+
+    return res.status(400).json({
+      message: "Invalid decision. Allowed values: accept, reject",
+    });
+  } catch (error) {
+    console.error("Submit pickup decision error:", error);
+    return res.status(500).json({ message: error.message || "Internal server error" });
+  }
+}
+
 export {
   createDonation,
   getDonations,
@@ -275,4 +434,6 @@ export {
   getUserDonations,
   updateDonation,
   deleteDonation,
+  verifyPickupOtp,
+  submitPickupDecision,
 };

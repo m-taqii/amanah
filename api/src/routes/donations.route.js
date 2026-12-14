@@ -6,6 +6,8 @@ import {
   getUserDonations,
   updateDonation,
   deleteDonation,
+  verifyPickupOtp,
+  submitPickupDecision,
 } from "../controllers/donations.controller.js";
 import { uploadFoodImage } from "../middlewares/upload.middleware.js";
 import { authenticateUser } from "../middlewares/auth.middleware.js";
@@ -18,6 +20,8 @@ router.get("/", authenticateUser, getDonations);
 router.get("/my", authenticateUser, getUserDonations);
 router.get("/:id", authenticateUser, getDonation);
 
+router.post("/:id/verify-otp", authenticateUser, verifyPickupOtp);
+router.post("/:id/pickup-decision", authenticateUser, submitPickupDecision);
 router.patch("/:id", authenticateUser, uploadFoodImage("image"), updateDonation);
 router.delete("/:id", authenticateUser, deleteDonation);
 

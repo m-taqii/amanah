@@ -9,15 +9,20 @@ function toTimestamp(value) {
 /**
  * Priority rank for donation lifecycle:
  *   0 -> available & not yet expired (highest priority: shortest time remaining first)
- *   1 -> claimed (active collection)
- *   2 -> expired (status === "expired" or collectBy <= nowMs)
+ *   1 -> claimed or collected (active rescue in progress)
+ *   2 -> delivered, rejected, expired, or past-deadline available
  */
 function getPriorityBucket(donation, nowMs) {
   const deadlineMs = toTimestamp(donation.collectBy);
-  if (donation.status === "expired" || (donation.status === "available" && deadlineMs <= nowMs)) {
+  if (
+    donation.status === "expired" ||
+    donation.status === "delivered" ||
+    donation.status === "rejected" ||
+    (donation.status === "available" && deadlineMs <= nowMs)
+  ) {
     return 2;
   }
-  if (donation.status === "claimed") {
+  if (donation.status === "claimed" || donation.status === "collected") {
     return 1;
   }
   return 0;
