@@ -1,9 +1,22 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
-import * as SecureStore from 'expo-secure-store';
-import { deleteDonation, getDonations, getMe, getMyDonations, updateDonationStatus } from '@/lib/api';
+import { Alert } from 'react-native';
+import {
+  deleteDonation,
+  getDonations,
+  getMe,
+  getMyDonations,
+  getStoredAuthItem,
+  registerUnauthorizedHandler,
+  removeStoredAuthItem,
+  setApiAuthToken,
+  setStoredAuthItem,
+  submitPickupDecision,
+  updateDonationStatus,
+  verifyDonationOtp,
+} from '@/lib/api';
 
 export type UserRole = 'donor' | 'volunteer';
-export type RescueStage = 'claimed' | 'collected' | 'delivered';
+export type RescueStage = 'claimed' | 'collected' | 'delivered' | 'rejected';
 
 export interface RescueItem {
   id: string;
@@ -13,7 +26,6 @@ export interface RescueItem {
   servings: number;
   category: string;
   pickupLocation: string;
-  vehicleReq: string;
   preparedTime: string;
   collectDeadline: string;
   collectByIso?: string;
@@ -27,7 +39,11 @@ export interface RescueItem {
   claimerOrganization?: string;
   claimerPhone?: string;
   claimerAddress?: string;
-  status: 'available' | 'claimed' | 'collected' | 'delivered' | 'expired';
+  pickupOtp?: string | null;
+  isOtpVerified?: boolean;
+  rejectionReason?: string | null;
+  rejectedAt?: string | null;
+  status: 'available' | 'claimed' | 'collected' | 'delivered' | 'rejected' | 'expired';
   imageUri?: any;
 }
 
@@ -38,14 +54,18 @@ interface AppContextType {
   rescues: RescueItem[];
   myDonations: RescueItem[];
   activeRescueId: string;
+  setActiveRescueId: (id: string) => void;
   activeRescueStage: RescueStage;
   isLoadingDonations: boolean;
+  donationLoadError: string | null;
   refreshDonations: () => Promise<void>;
   refreshUserProfile: () => Promise<void>;
   claimRescue: (id: string) => Promise<void>;
   deleteDonationItem: (id: string) => Promise<void>;
-  confirmCollected: () => void;
-  confirmDelivered: () => void;
+  verifyPickupOtpForRescue: (id: string, otp: string) => Promise<void>;
+  acceptRescuePickup: (id: string) => Promise<void>;
+  rejectRescuePickup: (id: string, reason: string) => Promise<void>;
+  confirmDelivered: () => Promise<void>;
   addDonation: (donation: Partial<RescueItem>) => void;
   userToken: string | null;
   currentUser: any | null;
@@ -91,10 +111,14 @@ function formatDeadline(dateInput?: string | Date): { label: string; timeLeft: s
   return { label: dayLabel, timeLeft, isPast: false };
 }
 
-/** Order rescues so active items with the earliest expiry deadline appear first, and expired items sink last. */
+/** Order rescues so active items with the earliest expiry deadline appear first, and finished/inactive items sink last. */
 export function sortRescuesByExpiry(items: RescueItem[]): RescueItem[] {
   const rank = (status: RescueItem['status']) =>
-    status === 'available' ? 0 : status === 'expired' ? 2 : 1;
+    status === 'available'
+      ? 0
+      : status === 'claimed' || status === 'collected'
+      ? 1
+      : 2;
 
   return [...items].sort((a, b) => {
     const rankDiff = rank(a.status) - rank(b.status);
@@ -116,7 +140,13 @@ function mapApiDonationToRescue(d: any): RescueItem {
   const { label, timeLeft, isPast } = formatDeadline(d.collectBy);
   const servings = Number(d.amount) || 0;
   const resolvedStatus: RescueItem['status'] =
-    d.status === 'expired' || (d.status === 'available' && isPast)
+    d.status === 'rejected'
+      ? 'rejected'
+      : d.status === 'delivered'
+      ? 'delivered'
+      : d.status === 'collected'
+      ? 'collected'
+      : d.status === 'expired' || (d.status === 'available' && isPast)
       ? 'expired'
       : d.status === 'claimed'
       ? 'claimed'
@@ -130,7 +160,6 @@ function mapApiDonationToRescue(d: any): RescueItem {
     servings,
     category: 'Cooked meals',
     pickupLocation: d.pickupLocation || d.donorAddress || 'Address provided by donor',
-    vehicleReq: servings >= 50 ? 'Large vehicle recommended' : 'Standard vehicle',
     preparedTime: formatTimeShort(d.createdAt),
     collectDeadline: label,
     collectByIso: d.collectBy ? new Date(d.collectBy).toISOString() : undefined,
@@ -144,6 +173,10 @@ function mapApiDonationToRescue(d: any): RescueItem {
     claimerOrganization: d.claimerOrganization || undefined,
     claimerPhone: d.claimerPhone || undefined,
     claimerAddress: d.claimerAddress || undefined,
+    pickupOtp: d.pickupOtp || null,
+    isOtpVerified: Boolean(d.isOtpVerified || d.otpVerifiedAt),
+    rejectionReason: d.rejectionReason || null,
+    rejectedAt: d.rejectedAt || null,
     status: resolvedStatus,
     imageUri: d.imageUrl ? { uri: d.imageUrl } : require('@/assets/images/biryani_trays.jpg'),
   };
@@ -162,8 +195,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingDonations, setIsLoadingDonations] = useState<boolean>(false);
+  const [donationLoadError, setDonationLoadError] = useState<string | null>(null);
 
   const applyFetchedData = useCallback((allDonationsRaw: any[], myDonationsRaw: any[]) => {
+    setDonationLoadError(null);
     const mappedAll = sortRescuesByExpiry(
       Array.isArray(allDonationsRaw) ? allDonationsRaw.map(mapApiDonationToRescue) : []
     );
@@ -175,8 +210,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setMyDonations(mappedMine);
 
     const primary =
-      mappedAll.find((r) => r.status === 'claimed') || mappedMine[0] || mappedAll[0];
+      mappedMine.find((r) => r.status === 'claimed' || r.status === 'collected') ||
+      mappedAll.find((r) => r.status === 'claimed' || r.status === 'collected') ||
+      mappedMine[0] ||
+      mappedAll[0];
     setActiveRescueId(primary?.id || '');
+    if (
+      primary?.status === 'collected' ||
+      primary?.status === 'delivered' ||
+      primary?.status === 'rejected'
+    ) {
+      setActiveRescueStage(primary.status);
+    } else {
+      setActiveRescueStage('claimed');
+    }
   }, []);
 
   const refreshDonations = useCallback(async () => {
@@ -184,23 +231,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const [allRes, myRes] = await Promise.all([getDonations(), getMyDonations()]);
       applyFetchedData(allRes?.donations || [], myRes?.donations || []);
-    } catch (error) {
+    } catch (error: any) {
+      const msg =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not load donations from server.';
+      setDonationLoadError(msg);
       console.error('Error refreshing donations:', error);
     } finally {
       setIsLoadingDonations(false);
     }
   }, [applyFetchedData]);
 
+  const logout = useCallback(async () => {
+    setApiAuthToken(null);
+    setUserToken(null);
+    setCurrentUser(null);
+    setRescues([]);
+    setMyDonations([]);
+    setActiveRescueId('');
+    setDonationLoadError(null);
+    await Promise.all([
+      removeStoredAuthItem('userToken'),
+      removeStoredAuthItem('userRole'),
+      removeStoredAuthItem('userData'),
+    ]);
+  }, []);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      logout().catch(() => {});
+      Alert.alert('Session Expired', 'Your login session expired. Please sign in again.');
+    });
+    return () => registerUnauthorizedHandler(null);
+  }, [logout]);
+
   useEffect(() => {
     async function loadStoredAuth() {
       try {
         const [token, savedRole, savedUserData] = await Promise.all([
-          SecureStore.getItemAsync('userToken'),
-          SecureStore.getItemAsync('userRole'),
-          SecureStore.getItemAsync('userData'),
+          getStoredAuthItem('userToken'),
+          getStoredAuthItem('userRole'),
+          getStoredAuthItem('userData'),
         ]);
 
         if (token) {
+          setApiAuthToken(token);
           setUserToken(token);
         }
         if (savedRole === 'donor' || savedRole === 'volunteer') {
@@ -231,7 +307,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         applyFetchedData(allRes?.donations || [], myRes?.donations || []);
       })
-      .catch((error) => {
+      .catch((error: any) => {
+        if (!active) return;
+        const msg =
+          error?.response?.data?.message ||
+          error?.message ||
+          'Could not fetch donations from server.';
+        setDonationLoadError(msg);
         console.error('Error loading donations:', error);
       });
     return () => {
@@ -240,24 +322,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [userToken, applyFetchedData]);
 
   const login = async (token: string, newRole?: UserRole, userData?: any) => {
-    setUserToken(token);
-    await SecureStore.setItemAsync('userToken', token);
+    setApiAuthToken(token);
+    await setStoredAuthItem('userToken', token);
 
     if (newRole) {
       setRoleState(newRole);
       setActiveTab(newRole === 'donor' ? 'home' : 'nearby');
-      await SecureStore.setItemAsync('userRole', newRole);
+      await setStoredAuthItem('userRole', newRole);
     }
     if (userData) {
       setCurrentUser(userData);
-      await SecureStore.setItemAsync('userData', JSON.stringify(userData));
+      await setStoredAuthItem('userData', JSON.stringify(userData));
     }
+    setUserToken(token);
   };
 
   const updateCurrentUser = async (userData: any) => {
     if (!userData) return;
     setCurrentUser(userData);
-    await SecureStore.setItemAsync('userData', JSON.stringify(userData));
+    await setStoredAuthItem('userData', JSON.stringify(userData));
   };
 
   const refreshUserProfile = useCallback(async () => {
@@ -265,25 +348,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const res = await getMe(role);
       if (res?.user) {
         setCurrentUser(res.user);
-        await SecureStore.setItemAsync('userData', JSON.stringify(res.user));
+        await setStoredAuthItem('userData', JSON.stringify(res.user));
       }
     } catch (error) {
       console.error('Error refreshing user profile:', error);
     }
   }, [role]);
-
-  const logout = async () => {
-    setUserToken(null);
-    setCurrentUser(null);
-    setRescues([]);
-    setMyDonations([]);
-    setActiveRescueId('');
-    await Promise.all([
-      SecureStore.deleteItemAsync('userToken'),
-      SecureStore.deleteItemAsync('userRole'),
-      SecureStore.deleteItemAsync('userData'),
-    ]);
-  };
 
   const claimRescue = async (id: string) => {
     const target = rescues.find((r) => r.id === id);
@@ -298,6 +368,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       claimerOrganization: currentUser?.organizationName || currentUser?.name,
       claimerPhone: currentUser?.phone,
       claimerAddress: currentUser?.address,
+      isOtpVerified: false,
+      rejectionReason: null,
+      rejectedAt: null,
     };
 
     setRescues((prev) =>
@@ -321,24 +394,57 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setActiveRescueId((prev) => (prev === id ? '' : prev));
   };
 
-  const confirmCollected = () => {
-    setActiveRescueStage('collected');
+  const patchRescueLocally = (id: string, patch: Partial<RescueItem>) => {
     setRescues((prev) =>
-      prev.map((r) => (r.id === activeRescueId ? { ...r, status: 'collected' } : r))
+      sortRescuesByExpiry(prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
     );
     setMyDonations((prev) =>
-      prev.map((r) => (r.id === activeRescueId ? { ...r, status: 'collected' } : r))
+      sortRescuesByExpiry(prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
     );
   };
 
-  const confirmDelivered = () => {
+  const verifyPickupOtpForRescue = async (id: string, otp: string) => {
+    const target = myDonations.find((r) => r.id === id) || rescues.find((r) => r.id === id);
+    if (target?.dbId) {
+      await verifyDonationOtp(target.dbId, otp);
+    }
+    patchRescueLocally(id, { isOtpVerified: true });
+  };
+
+  const acceptRescuePickup = async (id: string) => {
+    const target = myDonations.find((r) => r.id === id) || rescues.find((r) => r.id === id);
+    if (target?.dbId) {
+      await submitPickupDecision(target.dbId, 'accept');
+    }
+    setActiveRescueStage('collected');
+    patchRescueLocally(id, { status: 'collected', isOtpVerified: true });
+  };
+
+  const rejectRescuePickup = async (id: string, reason: string) => {
+    const target = myDonations.find((r) => r.id === id) || rescues.find((r) => r.id === id);
+    if (target?.dbId) {
+      await submitPickupDecision(target.dbId, 'reject', reason);
+    }
+    setActiveRescueStage('rejected');
+    patchRescueLocally(id, {
+      status: 'rejected',
+      isOtpVerified: true,
+      rejectionReason: reason,
+      rejectedAt: new Date().toISOString(),
+    });
+  };
+
+  const confirmDelivered = async () => {
+    const target =
+      myDonations.find((r) => r.id === activeRescueId) ||
+      rescues.find((r) => r.id === activeRescueId);
+    if (target?.dbId) {
+      await updateDonationStatus(target.dbId, 'delivered');
+    }
     setActiveRescueStage('delivered');
-    setRescues((prev) =>
-      prev.map((r) => (r.id === activeRescueId ? { ...r, status: 'delivered' } : r))
-    );
-    setMyDonations((prev) =>
-      prev.map((r) => (r.id === activeRescueId ? { ...r, status: 'delivered' } : r))
-    );
+    if (activeRescueId) {
+      patchRescueLocally(activeRescueId, { status: 'delivered' });
+    }
   };
 
   const addDonation = (donation: Partial<RescueItem>) => {
@@ -351,7 +457,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       servings: donation.servings || 0,
       category: donation.category || 'Cooked meals',
       pickupLocation: donation.pickupLocation || currentUser?.address || 'Address provided by donor',
-      vehicleReq: (donation.servings || 0) >= 50 ? 'Large vehicle recommended' : 'Standard vehicle',
       preparedTime: donation.preparedTime || 'Just now',
       collectDeadline: donation.collectDeadline || 'Today',
       collectByIso: donation.collectByIso,
@@ -377,13 +482,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         rescues,
         myDonations,
         activeRescueId,
+        setActiveRescueId,
         activeRescueStage,
         isLoadingDonations,
+        donationLoadError,
         refreshDonations,
         refreshUserProfile,
         claimRescue,
         deleteDonationItem,
-        confirmCollected,
+        verifyPickupOtpForRescue,
+        acceptRescuePickup,
+        rejectRescuePickup,
         confirmDelivered,
         addDonation,
         userToken,

@@ -5,6 +5,7 @@ import {
   Image,
   TouchableOpacity,
   ScrollView,
+  RefreshControl,
   StyleSheet,
 } from 'react-native';
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -17,16 +18,34 @@ interface DonorHomeScreenProps {
 }
 
 export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScreenProps) {
-  const { activeRescueStage, currentUser, myDonations } = useApp();
+  const {
+    currentUser,
+    myDonations,
+    setActiveRescueId,
+    refreshDonations,
+    isLoadingDonations,
+    donationLoadError,
+  } = useApp();
   const firstName = currentUser?.name?.split(' ')[0] || 'Friend';
-  const activeDonation = myDonations[0];
-  const totalMealsShared = myDonations.reduce((sum, item) => sum + (item.servings || 0), 0);
+  const activeDonation =
+    myDonations.find((item) => item.status === 'claimed' || item.status === 'collected') ||
+    myDonations[0];
+  const totalMealsShared = myDonations
+    .filter((item) => item.status !== 'rejected')
+    .reduce((sum, item) => sum + (item.servings || 0), 0);
 
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}>
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isLoadingDonations}
+          onRefresh={refreshDonations}
+          tintColor={AmanahColors.primary}
+        />
+      }>
       {/* Location Bar */}
       <View style={styles.locationRow}>
         <View style={styles.locationLeft}>
@@ -76,6 +95,18 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
         </TouchableOpacity>
       </View>
 
+      {donationLoadError && (
+        <View style={styles.errorBanner}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.errorBannerTitle}>Could not load donations</Text>
+            <Text style={styles.errorBannerText}>{donationLoadError}</Text>
+          </View>
+          <TouchableOpacity activeOpacity={0.8} onPress={refreshDonations} style={styles.retryButton}>
+            <Text style={styles.retryButtonText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {activeDonation ? (
         <View style={styles.donationCard}>
           {/* Card Header */}
@@ -88,9 +119,13 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
               />
               <Text style={styles.statusBadgeText}>
                 {activeDonation.status === 'claimed'
-                  ? activeRescueStage === 'collected'
-                    ? 'In transit'
-                    : 'Pickup arranged'
+                  ? 'Pickup arranged'
+                  : activeDonation.status === 'collected'
+                  ? 'Collected · In transit'
+                  : activeDonation.status === 'delivered'
+                  ? 'Delivered'
+                  : activeDonation.status === 'rejected'
+                  ? 'Rejected'
                   : activeDonation.status === 'expired'
                   ? 'Expired'
                   : 'Available'}
@@ -111,16 +146,43 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
             <View style={styles.volunteerDetails}>
               <Text style={styles.volunteerName}>
                 {activeDonation.status === 'claimed'
-                  ? 'Volunteer assigned for pickup'
+                  ? `${activeDonation.claimerName || 'Volunteer'} assigned for pickup`
+                  : activeDonation.status === 'collected'
+                  ? 'Food verified & collected'
+                  : activeDonation.status === 'delivered'
+                  ? 'Delivered to community'
+                  : activeDonation.status === 'rejected'
+                  ? 'Pickup rejected at inspection'
                   : 'Waiting for nearby volunteer'}
               </Text>
               <Text style={styles.volunteerStatus}>
-                {activeDonation.status === 'claimed'
-                  ? 'Pickup arranged'
+                {activeDonation.status === 'rejected'
+                  ? activeDonation.rejectionReason || 'Inspection failed'
+                  : activeDonation.status === 'claimed'
+                  ? 'Share Pickup OTP when volunteer arrives'
+                  : activeDonation.status === 'collected'
+                  ? 'OTP verified · En route for distribution'
+                  : activeDonation.status === 'delivered'
+                  ? 'Completed cleanly'
                   : 'Listed · Visible to nearby volunteers'}
               </Text>
             </View>
           </View>
+
+          {activeDonation.pickupOtp &&
+            (activeDonation.status === 'claimed' || activeDonation.status === 'available') && (
+              <View style={styles.otpBanner}>
+                <View>
+                  <Text style={styles.otpBannerLabel}>PICKUP OTP</Text>
+                  <Text style={styles.otpBannerSub}>
+                    Share with volunteer at pickup
+                  </Text>
+                </View>
+                <Text style={styles.otpBannerCode}>
+                  {activeDonation.pickupOtp.replace(/(\d{3})(\d{3})/, '$1 $2')}
+                </Text>
+              </View>
+            )}
 
           {/* Collect by notice */}
           <View style={styles.deadlineRow}>
@@ -133,7 +195,10 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
           {/* Track donation CTA */}
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={onTrackDonation}
+            onPress={() => {
+              setActiveRescueId(activeDonation.id);
+              onTrackDonation();
+            }}
             style={styles.trackButton}>
             <Text style={styles.trackButtonText}>Track donation</Text>
             <MaterialCommunityIcons
@@ -357,6 +422,67 @@ const styles = StyleSheet.create({
   },
   volunteerDetails: {
     flex: 1,
+  },
+  otpBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F1F8F4',
+    borderWidth: 1,
+    borderColor: '#C5DEC9',
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  otpBannerLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: AmanahColors.primary,
+    letterSpacing: 0.6,
+  },
+  otpBannerSub: {
+    fontSize: 11,
+    color: AmanahColors.textSecondary,
+    marginTop: 1,
+  },
+  otpBannerCode: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: AmanahColors.primary,
+    letterSpacing: 2,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: Radius.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorBannerTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#B91C1C',
+  },
+  errorBannerText: {
+    fontSize: 11.5,
+    color: '#7F1D1D',
+    marginTop: 1,
+  },
+  retryButton: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
+  },
+  retryButtonText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   volunteerName: {
     fontSize: 12.5,

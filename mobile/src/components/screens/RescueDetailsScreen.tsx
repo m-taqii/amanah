@@ -28,16 +28,32 @@ export function RescueDetailsScreen({
   onEdit,
   onDeleted,
 }: RescueDetailsScreenProps) {
-  const { claimRescue, deleteDonationItem, role, currentUser } = useApp();
+  const {
+    claimRescue,
+    deleteDonationItem,
+    role,
+    currentUser,
+    rescues,
+    myDonations,
+    setActiveRescueId,
+  } = useApp();
+  const currentRescue =
+    myDonations.find((r) => r.id === rescue.id) ||
+    rescues.find((r) => r.id === rescue.id) ||
+    rescue;
   const isDonor = role === 'donor';
   const isUnverifiedVolunteer = role === 'volunteer' && !currentUser?.isVerified;
+  const isClaimedByCurrentVolunteer =
+    !isDonor &&
+    currentRescue.claimedBy === currentUser?.id &&
+    (currentRescue.status === 'claimed' || currentRescue.status === 'collected');
   const [isClaiming, setIsClaiming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const volunteerOrgName =
     currentUser?.organizationName || currentUser?.name || 'Your Organization';
   const claimedOrgName =
-    rescue.claimerOrganization || rescue.claimerName || 'Assigned Organization';
+    currentRescue.claimerOrganization || currentRescue.claimerName || 'Assigned Organization';
 
   const handleDelete = () => {
     if (isDeleting) return;
@@ -52,7 +68,7 @@ export function RescueDetailsScreen({
           onPress: async () => {
             setIsDeleting(true);
             try {
-              await deleteDonationItem(rescue.id);
+              await deleteDonationItem(currentRescue.id);
               Alert.alert('Deleted', 'Your donation has been removed.');
               if (onDeleted) {
                 onDeleted();
@@ -78,10 +94,10 @@ export function RescueDetailsScreen({
     if (isClaiming) return;
     setIsClaiming(true);
     try {
-      await claimRescue(rescue.id);
+      await claimRescue(currentRescue.id);
       Alert.alert(
         'Rescue Claimed!',
-        `This donation is now exclusively reserved for you. Please head to ${rescue.pickupLocation} for pickup.`,
+        `This donation is now exclusively reserved for you. Please head to ${currentRescue.pickupLocation} for pickup.`,
         [{ text: 'Start Pickup', onPress: onClaimSuccess }]
       );
     } catch (error: any) {
@@ -112,11 +128,17 @@ export function RescueDetailsScreen({
         <View style={styles.availableBadge}>
           <Ionicons name="cube-outline" size={13} color={AmanahColors.primary} />
           <Text style={styles.availableBadgeText}>
-            {rescue.status === 'claimed'
+            {currentRescue.status === 'claimed'
               ? isDonor
                 ? 'Claimed by volunteer'
                 : 'Already claimed'
-              : rescue.status === 'expired'
+              : currentRescue.status === 'collected'
+              ? 'Collected · In transit'
+              : currentRescue.status === 'delivered'
+              ? 'Delivered'
+              : currentRescue.status === 'rejected'
+              ? 'Rejected'
+              : currentRescue.status === 'expired'
               ? 'Expired'
               : isDonor
               ? 'Listed · Available'
@@ -125,19 +147,46 @@ export function RescueDetailsScreen({
         </View>
         <View style={styles.urgentBadge}>
           <Ionicons name="time-outline" size={13} color={AmanahColors.amber} />
-          <Text style={styles.urgentBadgeText}>{rescue.timeLeft}</Text>
+          <Text style={styles.urgentBadgeText}>{currentRescue.timeLeft}</Text>
         </View>
       </View>
 
       {/* Titles */}
-      <Text style={styles.title}>{rescue.title}</Text>
-      <Text style={styles.subtitle}>{rescue.subtitle}</Text>
+      <Text style={styles.title}>{currentRescue.title}</Text>
+      <Text style={styles.subtitle}>{currentRescue.subtitle}</Text>
 
       {/* Collect deadline row */}
       <View style={styles.deadlineContainer}>
         <Ionicons name="time-outline" size={15} color={AmanahColors.amber} />
-        <Text style={styles.deadlineLabel}>Collect by {rescue.collectDeadline}</Text>
+        <Text style={styles.deadlineLabel}>Collect by {currentRescue.collectDeadline}</Text>
       </View>
+
+      {/* Donor OTP & Rejection Feedback */}
+      {isDonor &&
+        currentRescue.pickupOtp &&
+        (currentRescue.status === 'claimed' || currentRescue.status === 'available') && (
+          <View style={styles.otpCard}>
+            <View style={styles.otpCardTop}>
+              <MaterialCommunityIcons name="shield-key-outline" size={16} color={AmanahColors.primary} />
+              <Text style={styles.otpCardTitle}>PICKUP VERIFICATION OTP</Text>
+            </View>
+            <Text style={styles.otpCardCode}>
+              {currentRescue.pickupOtp.replace(/(\d{3})(\d{3})/, '$1 $2')}
+            </Text>
+            <Text style={styles.otpCardHint}>
+              Provide this OTP to the volunteer when they arrive at the pickup location.
+            </Text>
+          </View>
+        )}
+
+      {currentRescue.status === 'rejected' && (
+        <View style={styles.rejectedCard}>
+          <Text style={styles.rejectedCardTitle}>Rejected at Pickup Inspection</Text>
+          <Text style={styles.rejectedCardText}>
+            Reason: {currentRescue.rejectionReason || 'Food did not pass quality inspection.'}
+          </Text>
+        </View>
+      )}
 
       {/* Logistics Details Card */}
       <View style={styles.logisticsCard}>
@@ -148,20 +197,7 @@ export function RescueDetailsScreen({
           </View>
           <View style={styles.logisticsItemContent}>
             <Text style={styles.logisticsItemTitle}>Pickup Address</Text>
-            <Text style={styles.logisticsItemText}>{rescue.pickupLocation}</Text>
-          </View>
-        </View>
-
-        <View style={styles.divider} />
-
-        {/* Transport Row */}
-        <View style={styles.logisticsItem}>
-          <View style={styles.logisticsIconContainer}>
-            <MaterialCommunityIcons name="car-outline" size={16} color={AmanahColors.primary} />
-          </View>
-          <View style={styles.logisticsItemContent}>
-            <Text style={styles.logisticsItemTitle}>{rescue.vehicleReq}</Text>
-            <Text style={styles.logisticsItemText}>{rescue.dietaryNotes}</Text>
+            <Text style={styles.logisticsItemText}>{currentRescue.pickupLocation}</Text>
           </View>
         </View>
 
@@ -171,7 +207,7 @@ export function RescueDetailsScreen({
         <View style={styles.logisticsItem}>
           <View style={styles.logisticsItemContent}>
             <Text style={styles.logisticsItemTitle}>
-              {isDonor ? `${rescue.donorName} (You)` : `${rescue.donorName} - Donor contact`}
+              {isDonor ? `${currentRescue.donorName} (You)` : `${currentRescue.donorName} - Donor contact`}
             </Text>
             <Text style={styles.logisticsItemText}>
               {isDonor ? 'Pickup contact shown to volunteer' : 'Coordinate access after claiming'}
@@ -190,17 +226,17 @@ export function RescueDetailsScreen({
       <View style={styles.statsRow}>
         <View style={styles.statBox}>
           <Text style={styles.statLabel}>PREPARED</Text>
-          <Text style={styles.statValue}>{rescue.preparedTime}</Text>
+          <Text style={styles.statValue}>{currentRescue.preparedTime}</Text>
         </View>
         <View style={styles.statBox}>
           <Text style={styles.statLabel}>FOOD CATEGORY</Text>
-          <Text style={styles.statValue}>{rescue.category}</Text>
+          <Text style={styles.statValue}>{currentRescue.category}</Text>
         </View>
       </View>
 
       {/* Donor reports text */}
       <Text style={styles.donorReportsText}>
-        Donor reports: {rescue.storageNotes}
+        Donor reports: {currentRescue.storageNotes}
       </Text>
 
       {/* Distributing Organization Card */}
@@ -222,20 +258,24 @@ export function RescueDetailsScreen({
           <View style={{ flex: 1 }}>
             <Text style={styles.verifiedOrgName}>
               {isDonor
-                ? rescue.status === 'claimed'
+                ? currentRescue.status === 'claimed' ||
+                  currentRescue.status === 'collected' ||
+                  currentRescue.status === 'delivered'
                   ? claimedOrgName
                   : 'Awaiting Organization Volunteer'
                 : volunteerOrgName}
             </Text>
             <Text style={styles.verifiedDistance}>
               {isDonor
-                ? rescue.status === 'claimed'
-                  ? rescue.claimerAddress || 'Claimed for community distribution'
+                ? currentRescue.status === 'claimed' ||
+                  currentRescue.status === 'collected' ||
+                  currentRescue.status === 'delivered'
+                  ? currentRescue.claimerAddress || 'Claimed for community distribution'
                   : 'Verified organization volunteers can claim and distribute this food'
                 : currentUser?.address || 'Collecting and distributing through your organization'}
             </Text>
             <Text style={styles.verifiedCapacity}>
-              Batch size: {rescue.servings} servings
+              Batch size: {currentRescue.servings} servings
             </Text>
           </View>
         </View>
@@ -262,7 +302,7 @@ export function RescueDetailsScreen({
               <TouchableOpacity
                 activeOpacity={0.85}
                 disabled={isDeleting}
-                onPress={() => onEdit(rescue)}
+                onPress={() => onEdit(currentRescue)}
                 style={styles.editButton}>
                 <Feather name="edit-2" size={16} color={AmanahColors.primary} />
                 <Text style={styles.editButtonText}>Edit donation</Text>
@@ -285,12 +325,17 @@ export function RescueDetailsScreen({
             </TouchableOpacity>
           </View>
 
-          {rescue.status === 'claimed' ? (
+          {currentRescue.status === 'claimed' || currentRescue.status === 'collected' || currentRescue.status === 'delivered' || currentRescue.status === 'rejected' ? (
             <TouchableOpacity
               activeOpacity={0.85}
-              onPress={onClaimSuccess}
+              onPress={() => {
+                setActiveRescueId(currentRescue.id);
+                onClaimSuccess();
+              }}
               style={styles.claimButton}>
-              <Text style={styles.claimButtonText}>Track pickup status</Text>
+              <Text style={styles.claimButtonText}>
+                {currentRescue.status === 'rejected' ? 'View inspection report' : 'Track pickup status'}
+              </Text>
               <MaterialCommunityIcons name="routes" size={18} color="#FFFFFF" />
             </TouchableOpacity>
           ) : (
@@ -302,9 +347,15 @@ export function RescueDetailsScreen({
             </TouchableOpacity>
           )}
           <Text style={styles.claimDisclaimer}>
-            {rescue.status === 'claimed'
-              ? 'A verified volunteer has claimed this donation for pickup.'
-              : rescue.status === 'expired'
+            {currentRescue.status === 'claimed'
+              ? 'A verified volunteer has claimed this donation. Share your OTP upon arrival.'
+              : currentRescue.status === 'collected'
+              ? 'Food has been verified with OTP and accepted for distribution.'
+              : currentRescue.status === 'delivered'
+              ? 'This donation has been distributed to the community.'
+              : currentRescue.status === 'rejected'
+              ? `Rejected: ${currentRescue.rejectionReason || 'Quality check failed.'}`
+              : currentRescue.status === 'expired'
               ? 'This listing passed its collection deadline.'
               : 'Visible to nearby volunteers until claimed or expired.'}
           </Text>
@@ -313,11 +364,24 @@ export function RescueDetailsScreen({
         <>
           <TouchableOpacity
             activeOpacity={0.85}
-            disabled={isClaiming || rescue.status !== 'available' || isUnverifiedVolunteer}
-            onPress={handleClaim}
+            disabled={
+              isClaiming ||
+              isUnverifiedVolunteer ||
+              (currentRescue.status !== 'available' && !isClaimedByCurrentVolunteer)
+            }
+            onPress={() => {
+              if (isClaimedByCurrentVolunteer) {
+                setActiveRescueId(currentRescue.id);
+                onClaimSuccess();
+                return;
+              }
+              handleClaim();
+            }}
             style={[
               styles.claimButton,
-              (isClaiming || rescue.status !== 'available' || isUnverifiedVolunteer) && {
+              (isClaiming ||
+                isUnverifiedVolunteer ||
+                (currentRescue.status !== 'available' && !isClaimedByCurrentVolunteer)) && {
                 opacity: 0.6,
               },
             ]}>
@@ -328,11 +392,19 @@ export function RescueDetailsScreen({
                 <Text style={styles.claimButtonText}>
                   {isUnverifiedVolunteer
                     ? 'Awaiting Org Verification'
-                    : rescue.status === 'available'
+                    : isClaimedByCurrentVolunteer
+                    ? currentRescue.status === 'collected'
+                      ? 'Continue to Delivery'
+                      : 'Enter OTP & Inspect Pickup'
+                    : currentRescue.status === 'available'
                     ? 'Claim this rescue'
-                    : `Status: ${rescue.status}`}
+                    : `Status: ${currentRescue.status}`}
                 </Text>
-                <MaterialCommunityIcons name="handshake-outline" size={18} color="#FFFFFF" />
+                <MaterialCommunityIcons
+                  name={isClaimedByCurrentVolunteer ? 'key-variant' : 'handshake-outline'}
+                  size={18}
+                  color="#FFFFFF"
+                />
               </>
             )}
           </TouchableOpacity>
@@ -340,7 +412,9 @@ export function RescueDetailsScreen({
           <Text style={styles.claimDisclaimer}>
             {isUnverifiedVolunteer
               ? `${volunteerOrgName} must verify your volunteer account before you can claim donations.`
-              : `Claiming reserves this donation for ${volunteerOrgName}. Deadline: ${rescue.collectDeadline}.`}
+              : isClaimedByCurrentVolunteer
+              ? 'You claimed this pickup. Enter the donor OTP on site, then accept or reject the food.'
+              : `Claiming reserves this donation for ${volunteerOrgName}. Deadline: ${currentRescue.collectDeadline}.`}
           </Text>
         </>
       )}
@@ -517,6 +591,58 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: AmanahColors.primary,
     letterSpacing: 0.5,
+  },
+  otpCard: {
+    backgroundColor: '#F1F8F4',
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: '#C5DEC9',
+    padding: 14,
+    marginBottom: 14,
+    alignItems: 'center',
+  },
+  otpCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  otpCardTitle: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: AmanahColors.primary,
+    letterSpacing: 0.6,
+  },
+  otpCardCode: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: AmanahColors.text,
+    letterSpacing: 3,
+    marginVertical: 2,
+  },
+  otpCardHint: {
+    fontSize: 11.5,
+    color: AmanahColors.textSecondary,
+    textAlign: 'center',
+  },
+  rejectedCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 14,
+    marginBottom: 14,
+  },
+  rejectedCardTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#B91C1C',
+    marginBottom: 3,
+  },
+  rejectedCardText: {
+    fontSize: 12,
+    color: '#7F1D1D',
+    lineHeight: 17,
   },
   verifiedBody: {
     flexDirection: 'row',

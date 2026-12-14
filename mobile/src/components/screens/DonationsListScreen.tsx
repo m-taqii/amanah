@@ -4,6 +4,7 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
+  RefreshControl,
   StyleSheet,
 } from 'react-native';
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -19,17 +20,30 @@ export function DonationsListScreen({
   onOpenDonate,
   onSelectRescue,
 }: DonationsListScreenProps) {
-  const { role, rescues, myDonations, activeRescueId, activeRescueStage } = useApp();
+  const { role, rescues, myDonations, refreshDonations, isLoadingDonations, donationLoadError } = useApp();
   const listItems =
     role === 'donor'
       ? myDonations
-      : rescues.filter((r) => r.status === 'claimed' || r.status === 'collected' || r.status === 'delivered');
+      : rescues.filter(
+          (r) =>
+            r.status === 'claimed' ||
+            r.status === 'collected' ||
+            r.status === 'delivered' ||
+            r.status === 'rejected'
+        );
 
   return (
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.contentContainer}
-      showsVerticalScrollIndicator={false}>
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isLoadingDonations}
+          onRefresh={refreshDonations}
+          tintColor={AmanahColors.primary}
+        />
+      }>
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.title}>
@@ -53,6 +67,18 @@ export function DonationsListScreen({
         )}
       </View>
 
+      {donationLoadError && (
+        <View style={styles.errorBanner}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.errorBannerTitle}>Could not load donations</Text>
+            <Text style={styles.errorBannerText}>{donationLoadError}</Text>
+          </View>
+          <TouchableOpacity activeOpacity={0.8} onPress={refreshDonations} style={styles.retryButton}>
+            <Text style={styles.retryButtonText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {listItems.length === 0 ? (
         <View style={styles.itemCard}>
           <Text style={styles.itemTitle}>
@@ -72,18 +98,19 @@ export function DonationsListScreen({
         </View>
       ) : (
         listItems.map((item) => {
-          const isCurrentActive = item.id === activeRescueId && item.status === 'claimed';
-          const displayStatus = isCurrentActive
-            ? activeRescueStage === 'delivered'
+          const displayStatus =
+            item.status === 'rejected'
+              ? 'Rejected'
+              : item.status === 'delivered'
               ? 'Delivered'
-              : activeRescueStage === 'collected'
+              : item.status === 'collected'
               ? 'In Transit'
-              : 'Claimed'
-            : item.status === 'claimed'
-            ? 'Claimed'
-            : item.status === 'expired'
-            ? 'Expired'
-            : 'Available';
+              : item.status === 'claimed'
+              ? 'Claimed'
+              : item.status === 'expired'
+              ? 'Expired'
+              : 'Available';
+          const isMutedOrRejected = item.status === 'expired' || item.status === 'rejected';
 
           return (
             <TouchableOpacity
@@ -95,14 +122,18 @@ export function DonationsListScreen({
                 <View
                   style={[
                     styles.statusTag,
-                    item.status === 'expired'
+                    item.status === 'rejected'
+                      ? styles.statusTagRejected
+                      : isMutedOrRejected
                       ? styles.statusTagExpired
                       : styles.statusTagActive,
                   ]}>
                   <Text
                     style={[
                       styles.statusTagText,
-                      item.status === 'expired'
+                      item.status === 'rejected'
+                        ? styles.statusTagTextRejected
+                        : isMutedOrRejected
                         ? styles.statusTagTextExpired
                         : styles.statusTagTextActive,
                     ]}>
@@ -113,7 +144,13 @@ export function DonationsListScreen({
               </View>
 
               <Text style={styles.itemTitle}>{item.title}</Text>
-              <Text style={styles.itemSubtitle}>{item.subtitle}</Text>
+              <Text style={styles.itemSubtitle}>
+                {item.status === 'rejected' && item.rejectionReason
+                  ? `Rejected: ${item.rejectionReason}`
+                  : role === 'donor' && item.pickupOtp && item.status === 'claimed'
+                  ? `Pickup OTP: ${item.pickupOtp.replace(/(\d{3})(\d{3})/, '$1 $2')} · ${item.servings} servings`
+                  : item.subtitle}
+              </Text>
 
               <View style={styles.metaRow}>
                 <Ionicons name="location-outline" size={14} color={AmanahColors.textSecondary} />
@@ -205,6 +242,9 @@ const styles = StyleSheet.create({
   statusTagExpired: {
     backgroundColor: AmanahColors.cardSubtle,
   },
+  statusTagRejected: {
+    backgroundColor: '#FEE2E2',
+  },
   statusTagText: {
     fontSize: 10.5,
     fontWeight: '700',
@@ -214,6 +254,41 @@ const styles = StyleSheet.create({
   },
   statusTagTextExpired: {
     color: AmanahColors.textMuted,
+  },
+  statusTagTextRejected: {
+    color: '#B91C1C',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: Radius.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorBannerTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#B91C1C',
+  },
+  errorBannerText: {
+    fontSize: 11.5,
+    color: '#7F1D1D',
+    marginTop: 1,
+  },
+  retryButton: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
+  },
+  retryButtonText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   itemId: {
     fontSize: 11,

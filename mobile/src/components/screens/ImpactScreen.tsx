@@ -6,7 +6,7 @@ import { useApp } from '@/context/AppContext';
 
 export function ImpactScreen() {
   const { role, myDonations, currentUser } = useApp();
-  const relevantList = myDonations;
+  const relevantList = myDonations.filter((item) => item.status !== 'rejected');
   const totalMeals = relevantList.reduce((sum, item) => sum + (item.servings || 0), 0);
   const co2Kg = Math.round(totalMeals * 0.42);
   const orgName = currentUser?.organizationName || currentUser?.name || 'Your Organization';

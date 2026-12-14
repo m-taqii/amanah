@@ -18,7 +18,7 @@ import { LoginScreen } from '@/components/screens/LoginScreen';
 import { RegisterScreen } from '@/components/screens/RegisterScreen';
 
 export default function AppMainScreen() {
-  const { role, activeTab, setActiveTab, userToken, isLoading } = useApp();
+  const { role, activeTab, setActiveTab, setActiveRescueId, userToken, isLoading } = useApp();
 
   // Auth screen toggle (login vs register)
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
@@ -127,6 +127,7 @@ export default function AppMainScreen() {
             onOpenDonate={() => setDonorSubScreen('share')}
             onSelectRescue={(rescue) => {
               setSelectedRescue(rescue);
+              setActiveRescueId(rescue.id);
               setDonorSubScreen('details');
             }}
           />
@@ -175,6 +176,7 @@ export default function AppMainScreen() {
       <NearbyRescuesScreen
         onSelectRescue={(rescue) => {
           setSelectedRescue(rescue);
+          setActiveRescueId(rescue.id);
           setVolunteerSubScreen('details');
         }}
       />

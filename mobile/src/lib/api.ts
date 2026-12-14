@@ -1,5 +1,6 @@
 import { create } from 'axios';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
 
@@ -10,6 +11,56 @@ const ROLE_BASE_PATH: Record<AccountRole, string> = {
   volunteer: '/volunteers',
 };
 
+let inMemoryToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setApiAuthToken(token: string | null) {
+  inMemoryToken = token;
+}
+
+export function registerUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+export async function getStoredAuthItem(key: string): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return await SecureStore.getItemAsync(key);
+  } catch {
+    return null;
+  }
+}
+
+export async function setStoredAuthItem(key: string, value: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+    } catch {
+      // Ignore web storage failure
+    }
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+}
+
+export async function removeStoredAuthItem(key: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    try {
+      if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+    } catch {
+      // Ignore web storage removal failure
+    }
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+}
+
 const api = create({
   baseURL: API_BASE_URL,
   timeout: 15000,
@@ -18,30 +69,44 @@ const api = create({
   },
 });
 
-// Automatically attach stored JWT token to all outgoing requests
+// Automatically attach in-memory or stored JWT token to all outgoing requests
 api.interceptors.request.use(async (config) => {
   try {
-    const token = await SecureStore.getItemAsync('userToken');
+    const token = inMemoryToken || (await getStoredAuthItem('userToken'));
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
   } catch {
-    // Ignore secure store read failure
+    // Ignore storage read failure
   }
   return config;
 });
+
+// Clear stale/expired JWT sessions cleanly on 401 from protected endpoints
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const url = String(error?.config?.url || '');
+    const isAuthEndpoint = url.includes('/login') || url.includes('/register');
+    if (status === 401 && !isAuthEndpoint && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+    return Promise.reject(error);
+  }
+);
 
 async function resolveRolePath(role?: AccountRole): Promise<string> {
   if (role && ROLE_BASE_PATH[role]) {
     return ROLE_BASE_PATH[role];
   }
   try {
-    const savedRole = await SecureStore.getItemAsync('userRole');
+    const savedRole = await getStoredAuthItem('userRole');
     if (savedRole === 'donor' || savedRole === 'volunteer') {
       return ROLE_BASE_PATH[savedRole];
     }
   } catch {
-    // Ignore secure store read failure
+    // Ignore storage read failure
   }
   return ROLE_BASE_PATH.donor;
 }
@@ -168,9 +233,28 @@ async function getMyDonations(sort: 'soonest' | 'newest' | 'servings' = 'soonest
 // Update donation status or fields
 async function updateDonationStatus(
   id: number | string,
-  status: 'available' | 'claimed' | 'expired'
+  status: 'available' | 'claimed' | 'collected' | 'delivered' | 'rejected' | 'expired'
 ): Promise<any> {
   const response = await api.patch(`/donations/${id}`, { status });
+  return response.data;
+}
+
+// Verify 6-digit donor pickup OTP provided at pickup location
+async function verifyDonationOtp(id: number | string, otp: string): Promise<any> {
+  const response = await api.post(`/donations/${id}/verify-otp`, { otp });
+  return response.data;
+}
+
+// Submit volunteer inspection decision after OTP verification (accept or reject with reason)
+async function submitPickupDecision(
+  id: number | string,
+  decision: 'accept' | 'reject',
+  reason?: string
+): Promise<any> {
+  const response = await api.post(`/donations/${id}/pickup-decision`, {
+    decision,
+    ...(reason ? { reason } : {}),
+  });
   return response.data;
 }
 
@@ -185,5 +269,7 @@ export {
   getDonations,
   getMyDonations,
   updateDonationStatus,
+  verifyDonationOtp,
+  submitPickupDecision,
 };
 export default api;
