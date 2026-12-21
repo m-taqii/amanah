@@ -14,6 +14,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp, RescueItem } from '@/context/AppContext';
+import { getCurrentCoords } from '@/lib/getLocation';
 import { createDonation, updateDonation } from '@/lib/api';
 
 interface ShareSurplusScreenProps {
@@ -71,18 +72,15 @@ export function ShareSurplusScreen({
   const isEditing = Boolean(editingDonation);
 
   const [title, setTitle] = useState(editingDonation?.title || '');
-  const [category] = useState('Cooked meals');
   const [servings, setServings] = useState(
     editingDonation ? String(editingDonation.servings) : ''
   );
   const [location, setLocation] = useState(
     editingDonation?.pickupLocation || currentUser?.address || ''
   );
-  const [preparedAt, setPreparedAt] = useState(editingDonation?.preparedTime || 'Just now');
   const [collectBy, setCollectBy] = useState(() =>
     editingDonation?.collectDeadline || getDefaultDeadlineLabel(2)
   );
-  const [storage] = useState('Hot-held in covered catering warmers');
   const [notes, setNotes] = useState(editingDonation?.dietaryNotes || '');
   const [agreed, setAgreed] = useState(true);
   const [selectedImage, setSelectedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -171,6 +169,19 @@ export function ShareSurplusScreen({
 
     setIsSubmitting(true);
     try {
+      let coords: { lat: number; lng: number } | null = null;
+      if (!isEditing) {
+        try {
+          coords = await getCurrentCoords();
+        } catch (locError: any) {
+          Alert.alert(
+            'Location required',
+            locError?.message || 'Please allow location access to record the pickup coordinates.'
+          );
+          return;
+        }
+      }
+
       const formData = new FormData();
       if (selectedImage) {
         const uri = selectedImage.uri;
@@ -190,6 +201,10 @@ export function ShareSurplusScreen({
       formData.append('pickupLocation', location.trim());
       formData.append('collectBy', collectByIso);
       formData.append('notes', notes.trim());
+      if (coords) {
+        formData.append('lat', String(coords.lat));
+        formData.append('lng', String(coords.lng));
+      }
 
       if (isEditing && editingDonation?.dbId) {
         await updateDonation(editingDonation.dbId, formData);
@@ -305,27 +320,16 @@ export function ShareSurplusScreen({
         />
       </View>
 
-      {/* 2-column: Category and Servings */}
-      <View style={styles.twoColumnRow}>
-        <View style={[styles.fieldGroup, { flex: 1.4 }]}>
-          <Text style={styles.fieldLabel}>Food category</Text>
-          <TouchableOpacity activeOpacity={0.8} style={styles.dropdownInput}>
-            <Text style={styles.dropdownValue}>{category}</Text>
-            <Feather name="chevron-down" size={16} color={AmanahColors.textSecondary} />
-          </TouchableOpacity>
-        </View>
-
-        <View style={[styles.fieldGroup, { flex: 1 }]}>
-          <Text style={styles.fieldLabel}>Est. servings</Text>
-          <TextInput
-            style={styles.textInput}
-            value={servings}
-            onChangeText={setServings}
-            keyboardType="number-pad"
-            placeholder="120"
-            placeholderTextColor={AmanahColors.placeholder}
-          />
-        </View>
+      <View style={styles.fieldGroup}>
+        <Text style={styles.fieldLabel}>Est. servings</Text>
+        <TextInput
+          style={styles.textInput}
+          value={servings}
+          onChangeText={setServings}
+          keyboardType="number-pad"
+          placeholder="120"
+          placeholderTextColor={AmanahColors.placeholder}
+        />
       </View>
 
       {/* Pickup Location */}
@@ -348,42 +352,22 @@ export function ShareSurplusScreen({
         </View>
       </View>
 
-      {/* 2-column: Prepared at & Collect by */}
-      <View style={styles.twoColumnRow}>
-        <View style={[styles.fieldGroup, { flex: 1 }]}>
-          <Text style={styles.fieldLabel}>Prepared at</Text>
-          <View style={styles.inputWithIcon}>
-            <TextInput
-              style={[styles.textInput, styles.inputFlex]}
-              value={preparedAt}
-              onChangeText={setPreparedAt}
-            />
-            <Ionicons
-              name="time-outline"
-              size={16}
-              color={AmanahColors.textSecondary}
-              style={styles.rightIcon}
-            />
-          </View>
-        </View>
-
-        <View style={[styles.fieldGroup, { flex: 1 }]}>
-          <Text style={styles.fieldLabel}>Collect by</Text>
-          <View style={styles.inputWithIcon}>
-            <TextInput
-              style={[styles.textInput, styles.inputFlex]}
-              value={collectBy}
-              onChangeText={setCollectBy}
-              placeholder="Today, 21:00"
-              placeholderTextColor={AmanahColors.placeholder}
-            />
-            <Ionicons
-              name="time-outline"
-              size={16}
-              color={AmanahColors.textSecondary}
-              style={styles.rightIcon}
-            />
-          </View>
+      <View style={styles.fieldGroup}>
+        <Text style={styles.fieldLabel}>Collect by</Text>
+        <View style={styles.inputWithIcon}>
+          <TextInput
+            style={[styles.textInput, styles.inputFlex]}
+            value={collectBy}
+            onChangeText={setCollectBy}
+            placeholder="Today, 21:00"
+            placeholderTextColor={AmanahColors.placeholder}
+          />
+          <Ionicons
+            name="time-outline"
+            size={16}
+            color={AmanahColors.textSecondary}
+            style={styles.rightIcon}
+          />
         </View>
       </View>
 
@@ -404,15 +388,6 @@ export function ShareSurplusScreen({
       <View style={styles.infoRow}>
         <Ionicons name="information-circle-outline" size={15} color={AmanahColors.amber} />
         <Text style={styles.infoText}>The listing closes at your collection deadline.</Text>
-      </View>
-
-      {/* Storage conditions */}
-      <View style={styles.fieldGroup}>
-        <Text style={styles.fieldLabel}>Storage conditions</Text>
-        <TouchableOpacity activeOpacity={0.8} style={styles.dropdownInput}>
-          <Text style={styles.dropdownValue}>{storage}</Text>
-          <Feather name="chevron-down" size={16} color={AmanahColors.textSecondary} />
-        </TouchableOpacity>
       </View>
 
       {/* Handling & dietary notes */}
@@ -627,26 +602,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 13,
     color: AmanahColors.text,
-  },
-  twoColumnRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  dropdownInput: {
-    backgroundColor: AmanahColors.card,
-    borderWidth: 1,
-    borderColor: AmanahColors.inputBorder,
-    borderRadius: Radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  dropdownValue: {
-    fontSize: 13,
-    color: AmanahColors.text,
-    fontWeight: '500',
   },
   inputWithIcon: {
     position: 'relative',

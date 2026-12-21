@@ -12,25 +12,16 @@ import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp, RescueItem } from '@/context/AppContext';
 
 interface DonationsListScreenProps {
-  onOpenDonate?: () => void;
-  onSelectRescue?: (rescue: RescueItem) => void;
+  onOpenDonate: () => void;
+  onSelectRescue: (rescue: RescueItem) => void;
 }
 
 export function DonationsListScreen({
   onOpenDonate,
   onSelectRescue,
 }: DonationsListScreenProps) {
-  const { role, rescues, myDonations, refreshDonations, isLoadingDonations, donationLoadError } = useApp();
-  const listItems =
-    role === 'donor'
-      ? myDonations
-      : rescues.filter(
-          (r) =>
-            r.status === 'claimed' ||
-            r.status === 'collected' ||
-            r.status === 'delivered' ||
-            r.status === 'rejected'
-        );
+  const { myDonations, refreshDonations, isLoadingDonations, donationLoadError } = useApp();
+  const listItems = myDonations;
 
   return (
     <ScrollView
@@ -46,25 +37,17 @@ export function DonationsListScreen({
       }>
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.title}>
-            {role === 'donor' ? 'My Donations' : 'Rescue Log'}
-          </Text>
-          <Text style={styles.subtitle}>
-            {role === 'donor'
-              ? 'Your posted surplus food contributions'
-              : 'Claimed and completed surplus food pickups'}
-          </Text>
+          <Text style={styles.title}>My Donations</Text>
+          <Text style={styles.subtitle}>Your posted surplus food contributions</Text>
         </View>
 
-        {role === 'donor' && onOpenDonate && (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={onOpenDonate}
-            style={styles.addButton}>
-            <Feather name="plus" size={16} color="#FFFFFF" />
-            <Text style={styles.addButtonText}>New</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onOpenDonate}
+          style={styles.addButton}>
+          <Feather name="plus" size={16} color="#FFFFFF" />
+          <Text style={styles.addButtonText}>New</Text>
+        </TouchableOpacity>
       </View>
 
       {donationLoadError && (
@@ -82,19 +65,15 @@ export function DonationsListScreen({
       {listItems.length === 0 ? (
         <View style={styles.itemCard}>
           <Text style={styles.itemTitle}>
-            {role === 'donor' ? 'No donations yet' : 'No claimed rescues yet'}
+            No donations yet
           </Text>
           <Text style={styles.itemSubtitle}>
-            {role === 'donor'
-              ? 'Share your first surplus meal listing and it will appear here.'
-              : 'Claim a nearby surplus rescue to track it here.'}
+            Share your first surplus meal listing and it will appear here.
           </Text>
-          {role === 'donor' && onOpenDonate && (
-            <TouchableOpacity activeOpacity={0.8} onPress={onOpenDonate} style={styles.addButton}>
-              <Feather name="plus" size={15} color="#FFFFFF" />
-              <Text style={styles.addButtonText}>Donate surplus food</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity activeOpacity={0.8} onPress={onOpenDonate} style={styles.addButton}>
+            <Feather name="plus" size={15} color="#FFFFFF" />
+            <Text style={styles.addButtonText}>Donate surplus food</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         listItems.map((item) => {
@@ -116,7 +95,7 @@ export function DonationsListScreen({
             <TouchableOpacity
               key={item.id}
               activeOpacity={0.85}
-              onPress={() => onSelectRescue && onSelectRescue(item)}
+              onPress={() => onSelectRescue(item)}
               style={styles.itemCard}>
               <View style={styles.itemTopRow}>
                 <View
@@ -147,7 +126,7 @@ export function DonationsListScreen({
               <Text style={styles.itemSubtitle}>
                 {item.status === 'rejected' && item.rejectionReason
                   ? `Rejected: ${item.rejectionReason}`
-                  : role === 'donor' && item.pickupOtp && item.status === 'claimed'
+                  : item.pickupOtp && item.status === 'claimed'
                   ? `Pickup OTP: ${item.pickupOtp.replace(/(\d{3})(\d{3})/, '$1 $2')} · ${item.servings} servings`
                   : item.subtitle}
               </Text>

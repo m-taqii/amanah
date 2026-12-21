@@ -27,9 +27,15 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
     donationLoadError,
   } = useApp();
   const firstName = currentUser?.name?.split(' ')[0] || 'Friend';
+  const activeDonations = myDonations.filter(
+    (item) =>
+      item.status === 'claimed' ||
+      item.status === 'collected' ||
+      item.status === 'available'
+  );
   const activeDonation =
-    myDonations.find((item) => item.status === 'claimed' || item.status === 'collected') ||
-    myDonations[0];
+    activeDonations.find((item) => item.status === 'claimed' || item.status === 'collected') ||
+    activeDonations[0];
   const totalMealsShared = myDonations
     .filter((item) => item.status !== 'rejected')
     .reduce((sum, item) => sum + (item.servings || 0), 0);
@@ -52,10 +58,6 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
           <Ionicons name="location-outline" size={16} color={AmanahColors.textSecondary} />
           <Text style={styles.locationText}>{currentUser?.address || 'Lahore, Pakistan'}</Text>
         </View>
-        <TouchableOpacity style={styles.bellButton} activeOpacity={0.7}>
-          <Ionicons name="notifications-outline" size={20} color={AmanahColors.text} />
-          <View style={styles.bellBadge} />
-        </TouchableOpacity>
       </View>
 
       {/* Greeting Title */}
@@ -122,12 +124,6 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
                   ? 'Pickup arranged'
                   : activeDonation.status === 'collected'
                   ? 'Collected · In transit'
-                  : activeDonation.status === 'delivered'
-                  ? 'Delivered'
-                  : activeDonation.status === 'rejected'
-                  ? 'Rejected'
-                  : activeDonation.status === 'expired'
-                  ? 'Expired'
                   : 'Available'}
               </Text>
             </View>
@@ -149,21 +145,13 @@ export function DonorHomeScreen({ onOpenDonate, onTrackDonation }: DonorHomeScre
                   ? `${activeDonation.claimerName || 'Volunteer'} assigned for pickup`
                   : activeDonation.status === 'collected'
                   ? 'Food verified & collected'
-                  : activeDonation.status === 'delivered'
-                  ? 'Delivered to community'
-                  : activeDonation.status === 'rejected'
-                  ? 'Pickup rejected at inspection'
                   : 'Waiting for nearby volunteer'}
               </Text>
               <Text style={styles.volunteerStatus}>
-                {activeDonation.status === 'rejected'
-                  ? activeDonation.rejectionReason || 'Inspection failed'
-                  : activeDonation.status === 'claimed'
+                {activeDonation.status === 'claimed'
                   ? 'Share Pickup OTP when volunteer arrives'
                   : activeDonation.status === 'collected'
                   ? 'OTP verified · En route for distribution'
-                  : activeDonation.status === 'delivered'
-                  ? 'Completed cleanly'
                   : 'Listed · Visible to nearby volunteers'}
               </Text>
             </View>
@@ -271,19 +259,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: AmanahColors.textSecondary,
     fontWeight: '500',
-  },
-  bellButton: {
-    position: 'relative',
-    padding: 4,
-  },
-  bellBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: AmanahColors.amber,
   },
   heroTextSection: {
     marginBottom: 20,

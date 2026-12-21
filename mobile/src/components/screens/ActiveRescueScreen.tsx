@@ -105,12 +105,6 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
     ]);
   };
 
-  const handleMessage = (name: string) => {
-    Alert.alert(`Message ${name}`, `Opening chat with ${name}...`, [
-      { text: 'OK' },
-    ]);
-  };
-
   const handleVerifyOtp = async () => {
     const cleanOtp = otpInput.replace(/\D/g, '');
     if (cleanOtp.length !== 6) {
@@ -484,20 +478,16 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
             <Text style={styles.contactName}>{activeRescue.donorName}</Text>
             <Text style={styles.contactRole}>Donor</Text>
           </View>
-          <View style={styles.actionButtonsGroup}>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => handlePhoneCall(activeRescue.donorName, activeRescue.donorPhone || 'Unavailable')}
-              style={styles.iconCircleButton}>
-              <Ionicons name="call-outline" size={16} color={AmanahColors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => handleMessage(activeRescue.donorName)}
-              style={styles.iconCircleButton}>
-              <Ionicons name="chatbubble-outline" size={16} color={AmanahColors.primary} />
-            </TouchableOpacity>
-          </View>
+          {activeRescue.donorPhone ? (
+            <View style={styles.actionButtonsGroup}>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => handlePhoneCall(activeRescue.donorName, activeRescue.donorPhone)}
+                style={styles.iconCircleButton}>
+                <Ionicons name="call-outline" size={16} color={AmanahColors.primary} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </View>
       </View>
 
@@ -741,20 +731,6 @@ export function ActiveRescueScreen({ onBack }: ActiveRescueScreenProps) {
             </View>
           )}
 
-          {/* Footer Support Links */}
-          <View style={styles.footerLinksRow}>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => Alert.alert('Report Issue', 'Contact Amanah courier dispatch hotline at 042-111-AMANAH')}>
-              <Text style={styles.footerLink}>Report an issue</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => Alert.alert('Cancel Claim', 'If you are unable to complete this rescue, we will re-open it for nearby volunteers.', [{ text: 'Keep Reservation' }, { text: 'Release Rescue', style: 'destructive', onPress: onBack }])}>
-              <Text style={styles.footerLink}>Can&apos;t collect?</Text>
-            </TouchableOpacity>
-          </View>
         </>
       )}
     </ScrollView>
@@ -1057,16 +1033,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  footerLinksRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 8,
-  },
-  footerLink: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: AmanahColors.textSecondary,
   },
   rejectedBanner: {
     backgroundColor: '#B91C1C',

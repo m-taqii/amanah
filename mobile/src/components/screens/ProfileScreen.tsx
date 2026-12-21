@@ -9,7 +9,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, Feather } from '@expo/vector-icons';
 import { AmanahColors, Radius } from '@/constants/theme';
 import { useApp } from '@/context/AppContext';
 import { updateProfile } from '@/lib/api';
@@ -204,25 +204,6 @@ export function ProfileScreen() {
         </View>
       )}
 
-      {/* Account Type Badge Card (locked to registered role) */}
-      <View style={styles.roleSwitchCard}>
-        <Text style={styles.switchTitle}>Account Type</Text>
-        <Text style={styles.switchDesc}>
-          Donor and volunteer accounts are separate. Organization accounts are managed via the web dashboard.
-        </Text>
-
-        <View style={[styles.switchOption, styles.switchOptionActive]}>
-          <MaterialCommunityIcons
-            name={role === 'donor' ? 'silverware-fork-knife' : 'account-check-outline'}
-            size={16}
-            color="#FFFFFF"
-          />
-          <Text style={[styles.switchOptionText, styles.switchOptionTextActive]}>
-            {role === 'donor' ? 'Food Donor Account' : 'Organization Volunteer Account'}
-          </Text>
-        </View>
-      </View>
-
       {/* Settings list */}
       <View style={styles.menuGroup}>
         <TouchableOpacity
@@ -236,26 +217,6 @@ export function ProfileScreen() {
         <TouchableOpacity
           style={styles.menuItem}
           onPress={() =>
-            Alert.alert('Saved Address', currentUser?.address || 'No saved address yet')
-          }>
-          <Ionicons name="location-outline" size={18} color={AmanahColors.text} />
-          <Text style={styles.menuLabel}>Saved Locations</Text>
-          <Feather name="chevron-right" size={16} color={AmanahColors.textMuted} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuItem}
-          onPress={() =>
-            Alert.alert('Notifications', 'Alerts enabled for new food surplus listings.')
-          }>
-          <Ionicons name="notifications-outline" size={18} color={AmanahColors.text} />
-          <Text style={styles.menuLabel}>Notifications & Alerts</Text>
-          <Feather name="chevron-right" size={16} color={AmanahColors.textMuted} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuItem}
-          onPress={() =>
             Alert.alert(
               'Food Safety Charter',
               'Amanah follows Punjab Food Authority surplus handling guidelines.'
@@ -263,16 +224,6 @@ export function ProfileScreen() {
           }>
           <Ionicons name="document-text-outline" size={18} color={AmanahColors.text} />
           <Text style={styles.menuLabel}>Food Safety Guidelines</Text>
-          <Feather name="chevron-right" size={16} color={AmanahColors.textMuted} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuItem}
-          onPress={() =>
-            Alert.alert('Help & Dispatch', 'Call 24/7 volunteer hotline at 042-111-AMANAH')
-          }>
-          <Ionicons name="help-circle-outline" size={18} color={AmanahColors.text} />
-          <Text style={styles.menuLabel}>Help & Support</Text>
           <Feather name="chevron-right" size={16} color={AmanahColors.textMuted} />
         </TouchableOpacity>
 

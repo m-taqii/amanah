@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-
 export const AmanahColors = {
   // Brand greens
   primary: '#144D3D',
@@ -34,56 +32,6 @@ export const AmanahColors = {
   placeholder: '#9FA9A3',
 } as const;
 
-export const Colors = {
-  light: {
-    text: AmanahColors.text,
-    background: AmanahColors.background,
-    backgroundElement: AmanahColors.primaryLight,
-    backgroundSelected: '#D2E3D8',
-    textSecondary: AmanahColors.textSecondary,
-    tint: AmanahColors.primary,
-  },
-  dark: {
-    text: '#FFFFFF',
-    background: '#121816',
-    backgroundElement: '#1C2723',
-    backgroundSelected: '#25352F',
-    textSecondary: '#A2B1A9',
-    tint: '#52B788',
-  },
-} as const;
-
-export const Fonts = Platform.select({
-  ios: {
-    sans: 'System',
-    serif: 'ui-serif',
-    rounded: 'ui-rounded',
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
-  },
-  web: {
-    sans: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    serif: 'Georgia, serif',
-    rounded: 'system-ui, sans-serif',
-    mono: 'monospace',
-  },
-});
-
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 48,
-} as const;
-
 export const Radius = {
   sm: 8,
   md: 14,
@@ -91,7 +39,3 @@ export const Radius = {
   xl: 26,
   full: 9999,
 } as const;
-
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;

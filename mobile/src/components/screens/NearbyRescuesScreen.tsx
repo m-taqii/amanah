@@ -26,7 +26,14 @@ interface NearbyRescuesScreenProps {
 }
 
 export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps) {
-  const { rescues, currentUser, role, refreshUserProfile } = useApp();
+  const {
+    rescues,
+    currentUser,
+    role,
+    refreshUserProfile,
+    refreshDonationsWithLocation,
+    donationLoadError,
+  } = useApp();
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'soon'>('all');
 
   const orgLabel = currentUser?.organizationName || currentUser?.name || 'your organization';
@@ -40,7 +47,6 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
       : sortedAvailable;
   const mainRescue = activeRescues[0];
   const additionalRescues = activeRescues.slice(1);
-  const expiredRescues = rescues.filter((r) => r.status === 'expired');
 
   return (
     <ScrollView
@@ -55,6 +61,19 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
           Claim surplus food for {orgLabel} to distribute in your community.
         </Text>
       </View>
+
+      {donationLoadError && (
+        <View style={styles.expiredCard}>
+          <Ionicons name="alert-circle-outline" size={18} color={AmanahColors.amber} />
+          <View style={styles.expiredDetails}>
+            <Text style={styles.expiredTitle}>Could not load nearby donations</Text>
+            <Text style={styles.expiredSubtitle}>{donationLoadError}</Text>
+          </View>
+          <TouchableOpacity activeOpacity={0.7} onPress={refreshDonationsWithLocation}>
+            <Text style={styles.compactLink}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {isUnverifiedVolunteer && (
         <View style={styles.expiredCard}>
@@ -208,20 +227,6 @@ export function NearbyRescuesScreen({ onSelectRescue }: NearbyRescuesScreenProps
           </View>
         </TouchableOpacity>
       ))}
-
-      {/* Expired Rescues */}
-      {expiredRescues.map((expired) => (
-        <View key={expired.id} style={styles.expiredCard}>
-          <Ionicons name="time-outline" size={16} color={AmanahColors.textMuted} />
-          <View style={styles.expiredDetails}>
-            <Text style={styles.expiredTitle}>{expired.title}</Text>
-            <Text style={styles.expiredSubtitle}>
-              {expired.collectDeadline} · No longer claimable
-            </Text>
-          </View>
-          <Feather name="lock" size={14} color={AmanahColors.textMuted} />
-        </View>
-      ))}
     </ScrollView>
   );
 }
@@ -247,128 +252,6 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 13,
-    color: AmanahColors.textSecondary,
-    marginTop: 6,
-  },
-  searchBar: {
-    backgroundColor: AmanahColors.card,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: AmanahColors.cardBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  searchLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  searchLocationText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: AmanahColors.text,
-  },
-  filterIconButton: {
-    padding: 4,
-  },
-  mapCard: {
-    backgroundColor: '#E4ECE5',
-    borderRadius: Radius.xl,
-    padding: 14,
-    marginBottom: 14,
-    overflow: 'hidden',
-  },
-  mapCanvas: {
-    height: 100,
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  mapRoadHorizontal: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 52,
-    height: 8,
-    backgroundColor: '#FFFFFF',
-    opacity: 0.85,
-    borderRadius: 4,
-  },
-  mapRoadDiagonal: {
-    position: 'absolute',
-    left: -20,
-    right: -20,
-    top: 36,
-    height: 6,
-    backgroundColor: '#FFFFFF',
-    opacity: 0.7,
-    transform: [{ rotate: '18deg' }],
-  },
-  mapRoadVertical: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: '32%',
-    width: 6,
-    backgroundColor: '#FFFFFF',
-    opacity: 0.6,
-  },
-  mapAreaLabel: {
-    position: 'absolute',
-    top: 8,
-    left: 10,
-    fontSize: 10,
-    fontWeight: '700',
-    color: AmanahColors.textSecondary,
-    letterSpacing: 0.8,
-  },
-  mapPinPill: {
-    position: 'absolute',
-    top: 26,
-    right: 48,
-    backgroundColor: AmanahColors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: Radius.full,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  mapPinText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  mapSecondaryPin: {
-    position: 'absolute',
-    bottom: 8,
-    right: 32,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: AmanahColors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapDotMarker: {
-    position: 'absolute',
-    top: 50,
-    left: '31%',
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: AmanahColors.primary,
-  },
-  mapFooterText: {
-    fontSize: 11,
     color: AmanahColors.textSecondary,
     marginTop: 6,
   },
@@ -424,11 +307,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: AmanahColors.textSecondary,
     marginTop: 2,
-  },
-  listViewToggle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: AmanahColors.primary,
   },
   heroRescueCard: {
     backgroundColor: AmanahColors.card,

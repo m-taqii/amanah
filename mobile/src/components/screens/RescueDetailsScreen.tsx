@@ -213,9 +213,6 @@ export function RescueDetailsScreen({
               {isDonor ? 'Pickup contact shown to volunteer' : 'Coordinate access after claiming'}
             </Text>
           </View>
-          <View style={styles.chatIconPlaceholder}>
-            <Ionicons name="chatbubble-outline" size={16} color={AmanahColors.textMuted} />
-          </View>
         </View>
       </View>
 
@@ -225,12 +222,12 @@ export function RescueDetailsScreen({
       {/* 2 Stats Cards */}
       <View style={styles.statsRow}>
         <View style={styles.statBox}>
-          <Text style={styles.statLabel}>PREPARED</Text>
-          <Text style={styles.statValue}>{currentRescue.preparedTime}</Text>
+          <Text style={styles.statLabel}>POSTED</Text>
+          <Text style={styles.statValue}>{currentRescue.postedTime}</Text>
         </View>
         <View style={styles.statBox}>
-          <Text style={styles.statLabel}>FOOD CATEGORY</Text>
-          <Text style={styles.statValue}>{currentRescue.category}</Text>
+          <Text style={styles.statLabel}>PORTIONS</Text>
+          <Text style={styles.statValue}>{currentRescue.servings}</Text>
         </View>
       </View>
 
@@ -528,9 +525,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: AmanahColors.textSecondary,
     lineHeight: 16,
-  },
-  chatIconPlaceholder: {
-    padding: 6,
   },
   divider: {
     height: 1,

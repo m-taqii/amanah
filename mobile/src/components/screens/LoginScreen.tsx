@@ -26,7 +26,6 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const { login: setAuthToken } = useApp();
   
@@ -168,12 +167,7 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
 
             {/* Password Field */}
             <View style={styles.fieldGroup}>
-              <View style={styles.labelRow}>
-                <Text style={styles.fieldLabel}>Password</Text>
-                <TouchableOpacity activeOpacity={0.7}>
-                  <Text style={styles.forgotPasswordText}>Forgot password?</Text>
-                </TouchableOpacity>
-              </View>
+              <Text style={styles.fieldLabel}>Password</Text>
               <View style={styles.inputContainer}>
                 <Ionicons
                   name="lock-closed-outline"
@@ -202,17 +196,6 @@ export function LoginScreen({ onNavigateToRegister }: LoginScreenProps) {
                 </TouchableOpacity>
               </View>
             </View>
-
-            {/* Remember Me Checkbox */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setRememberMe(!rememberMe)}
-              style={styles.checkboxRow}>
-              <View style={[styles.checkbox, rememberMe && styles.checkboxActive]}>
-                {rememberMe && <Ionicons name="checkmark" size={13} color="#FFFFFF" />}
-              </View>
-              <Text style={styles.checkboxText}>Keep me signed in on this device</Text>
-            </TouchableOpacity>
 
             {/* Primary Action Button */}
             <TouchableOpacity
@@ -365,22 +348,11 @@ const styles = StyleSheet.create({
   fieldGroup: {
     marginBottom: 16,
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
   fieldLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: AmanahColors.text,
     marginBottom: 6,
-  },
-  forgotPasswordText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: AmanahColors.primary,
   },
   inputContainer: {
     flexDirection: 'row',
@@ -402,31 +374,6 @@ const styles = StyleSheet.create({
   },
   eyeIconButton: {
     padding: 6,
-  },
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    marginTop: 2,
-    marginBottom: 18,
-  },
-  checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: AmanahColors.inputBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: AmanahColors.card,
-  },
-  checkboxActive: {
-    backgroundColor: AmanahColors.primary,
-    borderColor: AmanahColors.primary,
-  },
-  checkboxText: {
-    fontSize: 12,
-    color: AmanahColors.textSecondary,
   },
   primaryButton: {
     backgroundColor: AmanahColors.primary,
