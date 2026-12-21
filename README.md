@@ -25,8 +25,9 @@ flowchart TD
         OUI["Organization Dashboard\nRegister · Verify Org · Create/Manage Volunteers · View Claims"]
     end
 
-    subgraph Backend["Express v5 API (Port 5000)"]
+    subgraph Backend["Express v5 API + Socket.IO (Port 5000)"]
         ROUTES["/donors · /volunteers · /organizations · /donations"]
+        SOCKET["Socket.IO\nNearby volunteer donation events"]
         MW["auth.middleware.js · upload.middleware.js (Multer 5 MB)"]
         REPO["Drizzle ORM Repositories"]
         IKSVC["ImageKit Upload Service"]
@@ -39,6 +40,7 @@ flowchart TD
 
     DUI -->|JWT + FormData/JSON| ROUTES
     VUI -->|JWT + JSON| ROUTES
+    VUI -->|Authenticated Socket.IO subscription| SOCKET
     OUI -->|JWT + JSON| ROUTES
     ROUTES --> MW --> REPO --> PG
     MW --> IKSVC --> IK
@@ -56,7 +58,7 @@ flowchart TD
   - Edit donor account profile (`name`, `phone`, `address`) and track contribution impact.
 - **Organization Volunteers (`volunteer`):**
   - **Login-only on mobile** using credentials issued by their organization from the web dashboard (no public volunteer self-registration).
-  - Browse currently available food surplus with pickup addresses and deadlines.
+  - Browse available food surplus within 5 km of the volunteer's recorded location.
   - Claim available donations for their distributing organization (`PATCH /donations/:id`) and confirm collection & community distribution.
   - Pending/suspended volunteers are blocked from claiming until activated by their organization.
 
@@ -69,13 +71,27 @@ flowchart TD
 
 ---
 
+## Live Donations & Nearby Matching
+
+Live donation delivery and nearby feed filtering are implemented for the volunteer mobile app:
+
+- **Live donation updates:** After an available donation is created, the API emits `donation:new` only to connected, verified, unblocked volunteers whose recorded location is no more than six hours old and is within 5 km of the donation coordinates. The mobile app listens for the event and refreshes the REST feed on receipt and reconnect.
+- **5 km donation feed:** For volunteer requests, `GET /donations` returns only available donations within 5 km of that volunteer's recorded coordinates. Other roles continue to receive the general donation feed.
+- If a volunteer has no recorded coordinates, the feed request returns an error asking them to enable location and retry. The mobile app records location before its initial feed load.
+
+At present, donation coordinates are captured from the donor device's current location and may not represent the actual pickup point. Handling denied volunteer location and applying the coordinate schema changes to deployment databases also remain necessary.
+
+See [api/README.md](./api/README.md) and [mobile/README.md](./mobile/README.md) for implementation notes.
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| **Mobile** | React Native `0.88` · Expo `~58` · `expo-router` · `expo-image-picker` · `expo-secure-store` · Axios · TypeScript |
+| **Mobile** | React Native `0.88` · Expo `~58` · `expo-router` · `expo-image-picker` · `expo-location` · `expo-secure-store` · Axios · TypeScript |
 | **Web Portal** | Next.js `16.5` (App Router) · React `19.3` · Tailwind CSS `v4` |
-| **Backend API** | Node.js (ESM) · Express `v5` · `jsonwebtoken` · `bcrypt` |
+| **Backend API** | Node.js (ESM) · Express `v5` · Socket.IO · `jsonwebtoken` · `bcrypt` |
 | **Database & ORM** | PostgreSQL (`pg`) · Drizzle ORM + `drizzle-kit` |
 | **Image Uploads** | Multer (`memoryStorage`, max 5 MB, `image/*`) → `@imagekit/nodejs` CDN |
 
@@ -95,12 +111,13 @@ amanah/
 │       ├── db/
 │       │   ├── index.js
 │       │   └── schema/                # donor.js, organization.js, volunteer.js, donations.js
-│       ├── lib/account.helper.js      # Shared auth/profile handler factories & token helpers
+│       ├── lib/                         # Account and location helpers
 │       ├── middlewares/               # auth.middleware.js, upload.middleware.js
 │       ├── repositories/              # donor, organization, volunteer, donations queries
 │       ├── controllers/               # donor, organization, volunteer, donations controllers
 │       ├── routes/                    # /donors, /organizations, /volunteers, /donations
-│       └── services/imageUpload.service.js
+│       ├── socket/                    # Authenticated Socket.IO server and handlers
+│       └── services/                  # ImageKit uploads and nearby volunteer notifications
 │
 ├── web/                               # Next.js Organization Portal
 │   ├── app/
@@ -123,6 +140,7 @@ amanah/
         │   └── screens/               # Login, Register (Donor), DonorHome, ShareSurplus, DonationsList, NearbyRescues, RescueDetails, ActiveRescue, Impact, Profile
         ├── context/AppContext.tsx      # Auth state, SecureStore session, donations/myDonations sync
         ├── lib/api.ts                 # Axios client (/donors, /volunteers, /donations)
+        ├── lib/notifications.ts       # Authenticated Socket.IO connection for volunteer events
         └── constants/theme.ts
 ```
 
@@ -279,6 +297,7 @@ sequenceDiagram
 | Donor mobile signup, login, profile edit & donation CRUD + ImageKit photo upload | ✅ Implemented |
 | Next.js Organization Web Portal (org registration, verification, volunteer account creation/management, claim monitoring) | ✅ Implemented |
 | Volunteer login-only mobile workflow & organization-verified claiming | ✅ Implemented |
+| Socket.IO event delivery to connected, eligible volunteers within 5 km | ✅ Implemented for foreground clients with recent locations |
+| Filter volunteer donation feed to available donations within 5 km | ✅ Implemented |
 | DSA Enhancements: feed sorting, API rate limiting, PostgreSQL B-tree indexes | 🔜 Next |
-| Maps, geolocation & distance-based filtering | 🔜 Future |
 | Google Sign-In, Phone OTP & push notifications | 🔜 Future |

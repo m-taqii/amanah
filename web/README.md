@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Amanah Organization Portal
 
-## Getting Started
+The Next.js portal is for welfare organizations that coordinate food rescue volunteers. Organizations can register and sign in, manage volunteer accounts, inspect available surplus, and monitor their volunteers' claimed donations.
 
-First, run the development server:
+## Run Locally
+
+Requirements: Node.js 20+ and the Amanah API running.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Create `web/.env.local`:
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+```env
+NEXT_PUBLIC_API_URL=http://localhost:5000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Run the development server:
 
-## Learn More
+```bash
+pnpm dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Open [http://localhost:3000](http://localhost:3000).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Project Layout
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `app/page.js` — organization authentication gate and dashboard entry.
+- `app/api/[...path]/route.js` — server-side proxy to the backend API.
+- `components/OrgAuthCard.jsx` — organization login and registration.
+- `components/OrgDashboard.jsx` — organization profile, volunteer management, available surplus, and claim monitoring.
+- `lib/api.js` — browser API client; requests use the same-origin proxy.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The API sends live donation events to eligible, connected volunteers within 5 km, and the foreground volunteer mobile app refreshes its nearby feed on those events. For volunteer callers, `GET /donations` returns available donations within 5 km of their recorded location; the organization portal retains the general feed and does not use Socket.IO. See the [repository README](../README.md) and [API README](../api/README.md) for platform status.

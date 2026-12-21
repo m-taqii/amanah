@@ -1,56 +1,65 @@
-# Welcome to your Expo app 👋
+# Amanah Mobile App
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+The Expo and React Native app serves food donors and organization-managed volunteers. Donors publish surplus food; volunteers browse and claim available listings, then complete pickup verification and distribution.
 
-## Get started
+## Current Features
 
-1. Install dependencies
+- Donor registration, login, profile management, and donation create/edit/delete.
+- Food photo selection from the camera or photo library.
+- Volunteer login using credentials issued by an organization in the web portal.
+- Available-donation browsing, claiming, pickup OTP verification, food inspection, and delivery status.
+- Volunteer feed loads available donations within 5 km through the REST API; claimed donations remain available in the volunteer's claims list.
+- Volunteer claims are fetched when the Claims tab is opened, not during app startup. Claims appear as cards grouped into Active, Delivered, and Rejected; selecting a card opens pickup details and OTP actions.
+- The app requests foreground location to record a volunteer's current coordinates and to attach coordinates when a donor creates a listing.
 
-   ```bash
-   npm install
-   ```
+## Live and Nearby Donations
 
-2. Start the app
+Live event delivery and 5 km filtering of the volunteer feed are connected:
 
-   ```bash
-   npx expo start
-   ```
+1. **Nearby live events:** The app connects to Socket.IO as an authenticated volunteer. The API sends `donation:new` only to connected, verified, unblocked volunteers whose recorded location is no more than six hours old and within 5 km of the donation coordinates.
+2. **Filtered volunteer feed:** The event contains only a donation ID, so the app refreshes through `GET /donations`. For a volunteer, that endpoint returns only available donations within 5 km of the volunteer's recorded coordinates. Donor and organization requests still receive the general feed.
+3. **Location required:** The app records the volunteer's foreground location before its initial feed load. If no coordinates are available, the feed request asks the volunteer to enable location and retry.
 
-In the output, you'll find options to open the app in a
+Donation coordinates currently come from the donor device's foreground location and may not identify the actual pickup point. Handling denied volunteer location and confirming pickup coordinates remain follow-up work. Live events are for connected foreground clients; push notifications for background or closed apps are not implemented.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Run Locally
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+Requirements: Node.js 20+, the API and PostgreSQL running, and Expo Go or a development build.
 
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Create `mobile/.env` and set the API URL reachable from the device:
 
-### Other setup steps
+```env
+# Android emulator
+EXPO_PUBLIC_API_URL=http://10.0.2.2:5000
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+# Physical device on the same Wi-Fi
+# EXPO_PUBLIC_API_URL=http://YOUR_LOCAL_IP:5000
+```
 
-## Learn more
+Start Expo:
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+npx expo start
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Useful checks:
 
-## Join the community
+```bash
+npm run lint
+npx tsc --noEmit
+```
 
-Join our community of developers creating universal apps.
+## Project Layout
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- `src/app/` — Expo Router entry points.
+- `src/components/screens/` — donor and volunteer screens.
+- `src/context/AppContext.tsx` — session, donation-feed, and rescue state.
+- `src/lib/api.ts` — REST API client.
+- `src/lib/getLocation.ts` — foreground coordinate acquisition.
+- `src/lib/notifications.ts` — authenticated Socket.IO connection and donation event listener.
+
+For the full platform overview and API setup, see the [repository README](../README.md) and [API README](../api/README.md).

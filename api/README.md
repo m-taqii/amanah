@@ -1,6 +1,6 @@
 # Amanah API
 
-REST API backend for the **Amanah** surplus food rescue platform. Built with **Node.js (ESM)**, **Express v5**, **Drizzle ORM**, **PostgreSQL**, **JWT** authentication, and **Multer + ImageKit CDN** for image uploads.
+Backend for the **Amanah** surplus food rescue platform. The HTTP API is built with **Node.js (ESM)**, **Express v5**, **Drizzle ORM**, and **PostgreSQL**; **Socket.IO** delivers new-donation events to nearby connected volunteers. Authentication uses **JWT**, and food photos use **Multer + ImageKit CDN**.
 
 ---
 
@@ -13,6 +13,7 @@ REST API backend for the **Amanah** surplus food rescue platform. Built with **N
 | **ORM** | Drizzle ORM `drizzle-orm` + `drizzle-kit` |
 | **Database** | PostgreSQL (`pg`) |
 | **Authentication** | `jsonwebtoken` + `bcrypt` |
+| **Realtime transport** | Socket.IO (`socket.io`) — authenticated, 5 km-targeted `donation:new` events |
 | **File Upload** | `multer` (in-memory, max 5 MB, `image/*` only) |
 | **Image CDN** | `@imagekit/nodejs` |
 
@@ -22,7 +23,7 @@ REST API backend for the **Amanah** surplus food rescue platform. Built with **N
 
 ```text
 api/
-├── index.js                              # Entry point — starts HTTP server on PORT (default 5000)
+├── index.js                              # Entry point — starts HTTP and Socket.IO server on PORT (default 5000)
 ├── drizzle.config.js                     # Drizzle Kit schema & connection config
 ├── package.json
 └── src/
@@ -35,7 +36,8 @@ api/
     │       ├── volunteer.js              # volunteers table (FK -> organizations.id)
     │       └── donations.js              # donations table (FK -> donors.id, volunteers.id)
     ├── lib/
-    │   └── account.helper.js             # Shared auth/profile factories, invite code, token & formatting helpers
+    │   ├── account.helper.js             # Shared auth/profile factories, invite code, token & formatting helpers
+    │   └── location.helper.js            # Coordinate parsing and range validation
     ├── middlewares/
     │   ├── auth.middleware.js            # JWT verification + live account lookup per role
     │   └── upload.middleware.js          # Multer memoryStorage wrapper (5 MB limit, image MIME check)
@@ -54,8 +56,13 @@ api/
     │   ├── organization.route.js         # /organizations/*
     │   ├── volunteer.route.js            # /volunteers/*
     │   └── donations.route.js            # /donations/*
+    ├── socket/
+    │   ├── index.js                      # Socket.IO server setup and middleware
+    │   ├── middleware/auth.js            # JWT authentication for socket connections
+    │   └── handlers/                     # Connection and volunteer location handlers
     └── services/
-        └── imageUpload.service.js        # Base64 buffer upload to ImageKit CDN
+        ├── imageUpload.service.js        # Base64 buffer upload to ImageKit CDN
+        └── notification.service.js       # Emit new-donation events to eligible nearby volunteers
 ```
 
 ---
@@ -97,9 +104,29 @@ Default base URL: `http://localhost:5000`
 
 ---
 
+## Realtime Donations & Nearby Matching
+
+Live event recipient targeting and the volunteer donation-feed distance filter are implemented. The full feature still depends on accurate pickup coordinates and applying the coordinate schema to deployed databases.
+
+### Implemented
+
+- The API starts HTTP and Socket.IO on the same server.
+- Socket connections can authenticate with a JWT, and authenticated users join a user-specific room.
+- The mobile app records a volunteer's foreground location through `PATCH /volunteers/location`; authenticated users join a user-specific Socket.IO room.
+- The API emits `donation:new` with `{ "donationId": <id> }` after an available donation is stored. Recipients are connected volunteers within 5 km whose location was updated within the last six hours and whose volunteer and organization accounts are verified and unblocked.
+- The mobile app listens for the event and refreshes its REST feed on notification and reconnect.
+- For volunteer callers, `GET /donations` returns only available donations within 5 km of the volunteer's recorded coordinates. Donors and organization callers retain the general donation feed.
+
+### Still to implement
+
+- Ensure donation coordinates represent the actual pickup point. The mobile donor form currently submits the donor device's foreground coordinates.
+- Handle denied volunteer location permission and apply the nullable coordinate columns to each database with `npm run db:push` or generated migrations before deploying the updated API.
+
+REST endpoints remain the source of truth for initial feed loading, event-triggered refreshes, and recovery after reconnecting. The event payload contains only the donation ID, not donor-only data such as the pickup OTP. For volunteers, the subsequent feed request returns available donations within 5 km; the general feed remains unchanged for other roles.
+
 ## Authentication & Role Model
 
-Amanah separates accounts into **three independent database tables** with role-scoped JWT tokens (`{ id, role }`, 1-day expiry):
+Amanah separates accounts into **three independent database tables** with role-scoped JWT tokens (`{ id, role }`, 7-day expiry):
 
 1. **`donor`** (`donors` table) — Food donors (restaurants, caterers, households). Registers & logs in via the mobile app. Has no organization association.
 2. **`organization`** (`organizations` table) — Registered welfare/relief organizations (e.g., community kitchens, foundations). Registers & logs in via the web dashboard (`web/`). Must be verified (`isVerified: true`) before creating volunteers or having volunteers claim food.
@@ -167,6 +194,9 @@ erDiagram
         varchar password
         varchar address
         int organizationId FK
+        double lat
+        double lng
+        timestamp locationUpdatedAt
         boolean isVerified
         boolean isBlocked
     }
@@ -177,6 +207,8 @@ erDiagram
         varchar imageUrl
         varchar title
         int amount
+        double lat
+        double lng
         varchar pickupLocation
         timestamp collectBy
         varchar notes
@@ -185,7 +217,7 @@ erDiagram
     }
 ```
 
-- **`donation_status` enum:** `"available" | "claimed" | "expired"`
+- **`donation_status` enum:** `"available" | "claimed" | "collected" | "delivered" | "rejected" | "expired"`
 
 ---
 
@@ -302,7 +334,7 @@ erDiagram
 
 **Notes:**
 - `registrationNumber` is optional.
-- Generates a unique `inviteCode` (e.g., `ALK-9F2A1C`) and sets `isVerified: false` initially.
+- Generates a unique `inviteCode` (e.g., `ALK-9F2A1C`). The current API implementation sets `isVerified: true` when registering an organization.
 
 **Success Response (`201 Created`):** Returns `{ message, user, organization, token }`.
 
@@ -338,6 +370,7 @@ Must be authenticated as the matching organization (`req.user.id === id`).
 |---|---|---|---|---|
 | `POST` | `/volunteers/register` | Bearer JWT | `organization` (verified) | Create a volunteer account linked to this org |
 | `GET` | `/volunteers` | Bearer JWT | `organization` | List all volunteers belonging to this org |
+| `PATCH` | `/volunteers/location` | Bearer JWT | `volunteer` | Record the authenticated volunteer's current latitude and longitude |
 | `PATCH` | `/volunteers/:volunteerId/verify` | Bearer JWT | `organization` (verified) | Activate or suspend a volunteer account |
 | `DELETE` | `/volunteers/:volunteerId` | Bearer JWT | `organization` | Delete a volunteer account belonging to this org |
 | `POST` | `/volunteers/login` | Public | — | Volunteer sign-in for mobile app |
@@ -383,6 +416,21 @@ Must be authenticated as the matching organization (`req.user.id === id`).
 
 **Errors:** `400` missing fields or duplicate volunteer email/phone | `403` non-organization caller or unverified organization.
 
+#### `PATCH /volunteers/location`
+
+Records the authenticated volunteer's current coordinates. Both `lat` and `lng` are required; latitude must be between `-90` and `90`, and longitude between `-180` and `180`.
+
+**Request Body:**
+
+```json
+{
+  "lat": 31.5204,
+  "lng": 74.3587
+}
+```
+
+Returns `200 OK` with the updated volunteer record, or `400` for missing/invalid coordinates. The stored location is used to target live donation events; this endpoint does not filter the regular donation feed.
+
 #### `PATCH /volunteers/:volunteerId/verify`
 
 **Request Body:**
@@ -412,7 +460,7 @@ Must be authenticated as the matching organization (`req.user.id === id`).
 | Method | Path | Auth | Role | Description |
 |---|---|---|---|---|
 | `POST` | `/donations` | Bearer JWT | `donor` | Create food donation + upload photo to ImageKit |
-| `GET` | `/donations` | Bearer JWT | Any | List all donations ordered newest first |
+| `GET` | `/donations` | Bearer JWT | Any | Volunteers: available donations within 5 km; other roles: general feed. Volunteers without recorded coordinates receive `409`. Supports `?sort=newest` or `?sort=servings` |
 | `GET` | `/donations/my` | Bearer JWT | Any | Role-scoped list (donor's posts / volunteer's claims / org's claims) |
 | `GET` | `/donations/:id` | Bearer JWT | Any | Get a single donation by numeric ID |
 | `PATCH` | `/donations/:id` | Bearer JWT | `donor` (owner) / `volunteer` (verified, claim only) | Edit donation fields/image OR claim donation |
@@ -430,10 +478,14 @@ Supports `multipart/form-data` (recommended when uploading a file) or `applicati
 | `imageUrl` | string | ✅ (if no `image` file) | Fallback URL if already hosted |
 | `title` | string | ✅ | Non-empty, max `255` chars |
 | `amount` | integer | ✅ | Positive integer (servings) |
+| `lat` | number | ✅ | Pickup latitude, `-90` to `90` |
+| `lng` | number | ✅ | Pickup longitude, `-180` to `180` |
 | `pickupLocation` | string | Optional | Max `255` chars |
 | `collectBy` | ISO-8601 date string | ✅ | Valid parseable date (`new Date(collectBy)`) |
 | `notes` | string | Optional | Max `255` chars |
 | `status` | string | Optional | `"available"` (default), `"claimed"`, or `"expired"` |
+
+The mobile donor form currently submits the donor device's foreground coordinates as `lat` and `lng`; these may differ from the actual pickup point. The coordinates are used to target live donation events.
 
 **Success Response (`201 Created`):**
 
@@ -446,6 +498,8 @@ Supports `multipart/form-data` (recommended when uploading a file) or `applicati
     "imageUrl": "https://ik.imagekit.io/your_id/food-donations/food_1733290000.jpg",
     "title": "Chicken Biryani Trays",
     "amount": 120,
+    "lat": 31.5204,
+    "lng": 74.3587,
     "pickupLocation": "24 Main Blvd, Gulberg III, Lahore",
     "collectBy": "2026-12-04T15:00:00.000Z",
     "notes": "Packed in covered trays",
@@ -464,6 +518,7 @@ Supports `multipart/form-data` (recommended when uploading a file) or `applicati
 Joined fields returned on each donation object:
 - Donor info: `donorId`, `donorName`, `donorPhone`, `donorAddress`
 - Claimer info (when claimed): `claimedBy`, `claimerName`, `claimerOrganization`, `claimerPhone`, `claimerAddress`
+- Donation coordinates: `lat`, `lng` (used for live-event targeting and nearby-feed filtering)
 
 `GET /donations/my` scoping by caller role:
 - **`donor`:** Donations created by `req.user.id`.
