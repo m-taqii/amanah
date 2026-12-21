@@ -1,9 +1,13 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { donationTable } from "../db/schema/donations.js";
 import { donorsTable } from "../db/schema/donor.js";
 import { organizationsTable } from "../db/schema/organization.js";
 import { volunteersTable } from "../db/schema/volunteer.js";
+import {
+    distanceMetersSql,
+    NEARBY_DONATION_RADIUS_METERS,
+} from "../lib/location.helper.js";
 
 const donationWithPartiesSelect = {
     id: donationTable.id,
@@ -11,6 +15,8 @@ const donationWithPartiesSelect = {
     imageUrl: donationTable.imageUrl,
     title: donationTable.title,
     amount: donationTable.amount,
+    lat: donationTable.lat,
+    lng: donationTable.lng,
     pickupLocation: donationTable.pickupLocation,
     collectBy: donationTable.collectBy,
     notes: donationTable.notes,
@@ -40,17 +46,42 @@ export async function createDonation(donation) {
     }
 }
 
+function selectDonationsWithParties() {
+    return db
+        .select(donationWithPartiesSelect)
+        .from(donationTable)
+        .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
+        .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
+        .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id));
+}
+
 export async function findAllDonations() {
     try {
-        return await db
-            .select(donationWithPartiesSelect)
-            .from(donationTable)
-            .leftJoin(donorsTable, eq(donationTable.donorId, donorsTable.id))
-            .leftJoin(volunteersTable, eq(donationTable.claimedBy, volunteersTable.id))
-            .leftJoin(organizationsTable, eq(volunteersTable.organizationId, organizationsTable.id))
-            .orderBy(desc(donationTable.createdAt));
+        return await selectDonationsWithParties().orderBy(desc(donationTable.createdAt));
     } catch (error) {
         console.error("Error fetching all donations:", error);
+        throw error;
+    }
+}
+
+export async function findNearbyAvailableDonations(lat, lng) {
+    try {
+        const distanceMeters = distanceMetersSql(
+            lat,
+            lng,
+            donationTable.lat,
+            donationTable.lng
+        );
+        return await selectDonationsWithParties()
+            .where(
+                and(
+                    eq(donationTable.status, "available"),
+                    sql`${distanceMeters} <= ${NEARBY_DONATION_RADIUS_METERS}`
+                )
+            )
+            .orderBy(desc(donationTable.createdAt));
+    } catch (error) {
+        console.error("Error fetching nearby donations:", error);
         throw error;
     }
 }

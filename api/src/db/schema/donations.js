@@ -1,4 +1,4 @@
-import { integer, pgTable, timestamp, varchar, pgEnum } from "drizzle-orm/pg-core";
+import { integer, pgTable, timestamp, varchar, pgEnum, doublePrecision } from "drizzle-orm/pg-core";
 import { donorsTable } from "./donor.js";
 import { volunteersTable } from "./volunteer.js";
 
@@ -19,6 +19,8 @@ export const donationTable = pgTable("donations", {
     imageUrl: varchar({ length: 255 }).notNull(),
     title: varchar({ length: 255 }).notNull(),
     amount: integer().notNull(),
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
     pickupLocation: varchar({ length: 255 }),
     collectBy: timestamp().notNull(),
     notes: varchar({ length: 255 }),

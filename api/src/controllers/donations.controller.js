@@ -2,6 +2,7 @@ import {
   createDonation as createDonationRepo,
   findAllDonations,
   findDonationById,
+  findNearbyAvailableDonations,
   findDonationsByDonorId,
   findDonationsClaimedByVolunteerId,
   findDonationsClaimedByOrganizationId,
@@ -9,7 +10,9 @@ import {
   deleteDonation as deleteDonationRepo,
 } from "../repositories/donations.repo.js";
 import { uploadImage as uploadToImageKit } from "../services/imageUpload.service.js";
+import { notifyNearbyVolunteers } from "../services/notification.service.js";
 import { sortDonations } from "../lib/donationSort.helper.js";
+import { parseCoordinates } from "../lib/location.helper.js";
 import {
   VALID_DONATION_STATUSES,
   generatePickupOtp,
@@ -21,7 +24,7 @@ import {
 
 async function createDonation(req, res) {
   try {
-    const { title, amount, pickupLocation, collectBy, notes, status } = req.body;
+    const { title, amount, lat, lng, pickupLocation, collectBy, notes, status } = req.body;
     const authenticatedDonorId = req.user?.id;
 
     if (!authenticatedDonorId) {
@@ -57,6 +60,11 @@ async function createDonation(req, res) {
       return res.status(400).json({ message: "Invalid date format for collectBy" });
     }
 
+    const coords = parseCoordinates(lat, lng);
+    if (coords.error) {
+      return res.status(400).json({ message: coords.error });
+    }
+
     const normalizedStatus = VALID_DONATION_STATUSES.includes(status) ? status : "available";
     const sanitizedNotes = notes?.trim() ? notes.trim().slice(0, 255) : null;
     const sanitizedLocation = pickupLocation?.trim() ? pickupLocation.trim().slice(0, 255) : null;
@@ -66,6 +74,8 @@ async function createDonation(req, res) {
       imageUrl,
       title: title.trim().slice(0, 255),
       amount: parsedAmount,
+      lat: coords.lat,
+      lng: coords.lng,
       pickupLocation: sanitizedLocation,
       collectBy: collectByDate,
       notes: sanitizedNotes,
@@ -75,6 +85,12 @@ async function createDonation(req, res) {
 
     const createdRecord = Array.isArray(newDonation) ? newDonation[0] : newDonation;
     const fullCreated = createdRecord?.id ? await findDonationById(createdRecord.id) : createdRecord;
+
+    try {
+      await notifyNearbyVolunteers(fullCreated);
+    } catch (notificationError) {
+      console.error("New donation notification error:", notificationError);
+    }
 
     return res.status(201).json({
       message: "Donation created successfully",
@@ -90,7 +106,19 @@ async function createDonation(req, res) {
 async function getDonations(req, res) {
   try {
     const sortMode = typeof req.query?.sort === "string" ? req.query.sort : "soonest";
-    const rows = await ensureMissingPickupOtps(await findAllDonations(), updateDonationRepo);
+    let rows;
+    if (req.user?.role === "volunteer") {
+      const coords = parseCoordinates(req.user.lat, req.user.lng);
+      if (coords.error) {
+        return res.status(409).json({
+          message: "Your location is required to view donations within 5 km. Enable location and try again.",
+        });
+      }
+      rows = await findNearbyAvailableDonations(coords.lat, coords.lng);
+    } else {
+      rows = await findAllDonations();
+    }
+    await ensureMissingPickupOtps(rows, updateDonationRepo);
     const sorted = sortDonations(rows, sortMode);
     const donations = sorted.map((d) => serializeDonationForUser(d, req.user));
     return res.status(200).json({ donations });
@@ -161,10 +189,12 @@ async function updateDonation(req, res) {
       return res.status(404).json({ message: "Donation not found" });
     }
 
-    const { status, title, amount, pickupLocation, collectBy, notes } = req.body;
+    const { status, title, amount, lat, lng, pickupLocation, collectBy, notes } = req.body;
     const isEditingDetails =
       title !== undefined ||
       amount !== undefined ||
+      lat !== undefined ||
+      lng !== undefined ||
       pickupLocation !== undefined ||
       collectBy !== undefined ||
       notes !== undefined ||
@@ -259,6 +289,14 @@ async function updateDonation(req, res) {
     }
     if (pickupLocation !== undefined) {
       updates.pickupLocation = pickupLocation?.trim() ? pickupLocation.trim().slice(0, 255) : null;
+    }
+    if (lat !== undefined || lng !== undefined) {
+      const coords = parseCoordinates(lat, lng);
+      if (coords.error) {
+        return res.status(400).json({ message: coords.error });
+      }
+      updates.lat = coords.lat;
+      updates.lng = coords.lng;
     }
     if (collectBy !== undefined) {
       const parsedDate = new Date(collectBy);
