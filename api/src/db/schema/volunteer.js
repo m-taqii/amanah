@@ -1,4 +1,4 @@
-import { integer, pgTable, timestamp, varchar, boolean } from "drizzle-orm/pg-core";
+import { integer, pgTable, timestamp, varchar, boolean, doublePrecision } from "drizzle-orm/pg-core";
 import { organizationsTable } from "./organization.js";
 
 export const volunteersTable = pgTable("volunteers", {
@@ -11,6 +11,9 @@ export const volunteersTable = pgTable("volunteers", {
   organizationId: integer()
     .notNull()
     .references(() => organizationsTable.id, { onDelete: "cascade" }),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  locationUpdatedAt: timestamp(),
   profilePicture: varchar({ length: 255 }),
   isVerified: boolean().default(false),
   isBlocked: boolean().default(false),

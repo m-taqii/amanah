@@ -1,4 +1,5 @@
 import bcrypt from "bcrypt";
+import { parseCoordinates } from "../lib/location.helper.js";
 import {
   checkDuplicateCredentials,
   createGetMeHandler,
@@ -145,6 +146,37 @@ export async function removeVolunteer(req, res) {
     return res.status(200).json({ message: "Volunteer account removed successfully" });
   } catch (error) {
     console.error("Remove volunteer error:", error);
+    return res.status(500).json({ message: "Internal server error" });
+  }
+}
+
+export async function updateVolunteerLocation(req, res) {
+  try {
+    if (req.user?.role !== "volunteer") {
+      return res.status(403).json({ message: "Only volunteer accounts can update volunteer location" });
+    }
+
+    const coords = parseCoordinates(req.body?.lat, req.body?.lng);
+    if (coords.error) {
+      return res.status(400).json({ message: coords.error });
+    }
+
+    const updatedVolunteer = await updateVolunteer(req.user.id, {
+      lat: coords.lat,
+      lng: coords.lng,
+      locationUpdatedAt: new Date(),
+    });
+
+    if (!updatedVolunteer) {
+      return res.status(404).json({ message: "Volunteer account not found" });
+    }
+
+    return res.status(200).json({
+      message: "Location updated successfully",
+      volunteer: omitPassword(updatedVolunteer),
+    });
+  } catch (error) {
+    console.error("Update volunteer location error:", error);
     return res.status(500).json({ message: "Internal server error" });
   }
 }

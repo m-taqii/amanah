@@ -48,6 +48,8 @@ export async function authenticateUser(req, res, next) {
           : role === "volunteer"
           ? account.organizationId
           : null,
+      lat: role === "volunteer" ? account.lat : null,
+      lng: role === "volunteer" ? account.lng : null,
       organization,
     };
     return next();
