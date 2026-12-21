@@ -33,6 +33,9 @@
           "imageWidth": 76
         }
       ],
+      ["expo-location", {
+        "locationWhenInUsePermission": "Amanah uses your location to match food donations with nearby volunteers."
+      }],
       "expo-secure-store"
     ],
     "experiments": {

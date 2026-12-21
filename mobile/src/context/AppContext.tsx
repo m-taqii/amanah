@@ -12,8 +12,11 @@ import {
   setStoredAuthItem,
   submitPickupDecision,
   updateDonationStatus,
+  updateVolunteerLocation,
   verifyDonationOtp,
 } from '@/lib/api';
+import { getCurrentCoords } from '@/lib/getLocation';
+import { connectVolunteerNotifications } from '@/lib/notifications';
 
 export type UserRole = 'donor' | 'volunteer';
 export type RescueStage = 'claimed' | 'collected' | 'delivered' | 'rejected';
@@ -24,9 +27,10 @@ export interface RescueItem {
   title: string;
   subtitle: string;
   servings: number;
-  category: string;
   pickupLocation: string;
-  preparedTime: string;
+  lat?: number | null;
+  lng?: number | null;
+  postedTime: string;
   collectDeadline: string;
   collectByIso?: string;
   timeLeft: string;
@@ -58,7 +62,11 @@ interface AppContextType {
   activeRescueStage: RescueStage;
   isLoadingDonations: boolean;
   donationLoadError: string | null;
+  isLoadingClaims: boolean;
+  claimsLoadError: string | null;
   refreshDonations: () => Promise<void>;
+  refreshDonationsWithLocation: () => Promise<void>;
+  loadMyDonations: () => Promise<void>;
   refreshUserProfile: () => Promise<void>;
   claimRescue: (id: string) => Promise<void>;
   deleteDonationItem: (id: string) => Promise<void>;
@@ -158,9 +166,10 @@ function mapApiDonationToRescue(d: any): RescueItem {
     title: d.title || 'Surplus Food Donation',
     subtitle: `${d.donorName || 'Verified Donor'} · ${servings} servings`,
     servings,
-    category: 'Cooked meals',
     pickupLocation: d.pickupLocation || d.donorAddress || 'Address provided by donor',
-    preparedTime: formatTimeShort(d.createdAt),
+    lat: typeof d.lat === 'number' ? d.lat : d.lat != null ? Number(d.lat) : null,
+    lng: typeof d.lng === 'number' ? d.lng : d.lng != null ? Number(d.lng) : null,
+    postedTime: formatTimeShort(d.createdAt),
     collectDeadline: label,
     collectByIso: d.collectBy ? new Date(d.collectBy).toISOString() : undefined,
     timeLeft,
@@ -196,6 +205,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLoadingDonations, setIsLoadingDonations] = useState<boolean>(false);
   const [donationLoadError, setDonationLoadError] = useState<string | null>(null);
+  const [isLoadingClaims, setIsLoadingClaims] = useState<boolean>(false);
+  const [claimsLoadError, setClaimsLoadError] = useState<string | null>(null);
 
   const applyFetchedData = useCallback((allDonationsRaw: any[], myDonationsRaw: any[]) => {
     setDonationLoadError(null);
@@ -226,11 +237,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const refreshDonations = useCallback(async () => {
+  const applyAvailableDonations = useCallback((donationsRaw: any[]) => {
+    setDonationLoadError(null);
+    setRescues(
+      sortRescuesByExpiry(
+        Array.isArray(donationsRaw) ? donationsRaw.map(mapApiDonationToRescue) : []
+      )
+    );
+  }, []);
+
+  const loadMyDonations = useCallback(async () => {
+    setIsLoadingClaims(true);
+    setClaimsLoadError(null);
+    try {
+      const response = await getMyDonations();
+      const claims = Array.isArray(response?.donations)
+        ? response.donations.map(mapApiDonationToRescue)
+        : [];
+      setMyDonations(sortRescuesByExpiry(claims));
+    } catch (error: any) {
+      const message =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not load your claims.';
+      setClaimsLoadError(message);
+      console.error('Error loading volunteer claims:', error);
+    } finally {
+      setIsLoadingClaims(false);
+    }
+  }, []);
+
+  const loadDonations = useCallback(async (updateVolunteerLocationFirst: boolean) => {
     setIsLoadingDonations(true);
     try {
-      const [allRes, myRes] = await Promise.all([getDonations(), getMyDonations()]);
-      applyFetchedData(allRes?.donations || [], myRes?.donations || []);
+      if (role === 'volunteer' && updateVolunteerLocationFirst) {
+        const coords = await getCurrentCoords();
+        await updateVolunteerLocation(coords.lat, coords.lng);
+      }
+      if (role === 'donor') {
+        const [allRes, myRes] = await Promise.all([getDonations(), getMyDonations()]);
+        applyFetchedData(allRes?.donations || [], myRes?.donations || []);
+      } else {
+        const allRes = await getDonations();
+        applyAvailableDonations(allRes?.donations || []);
+      }
     } catch (error: any) {
       const msg =
         error?.response?.data?.message ||
@@ -241,7 +291,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoadingDonations(false);
     }
-  }, [applyFetchedData]);
+  }, [applyAvailableDonations, applyFetchedData, role]);
+
+  const refreshDonations = useCallback(() => loadDonations(false), [loadDonations]);
+  const refreshDonationsWithLocation = useCallback(
+    () => loadDonations(true),
+    [loadDonations]
+  );
 
   const logout = useCallback(async () => {
     setApiAuthToken(null);
@@ -251,6 +307,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setMyDonations([]);
     setActiveRescueId('');
     setDonationLoadError(null);
+    setClaimsLoadError(null);
     await Promise.all([
       removeStoredAuthItem('userToken'),
       removeStoredAuthItem('userRole'),
@@ -302,12 +359,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userToken) return;
     let active = true;
-    Promise.all([getDonations(), getMyDonations()])
-      .then(([allRes, myRes]) => {
-        if (!active) return;
-        applyFetchedData(allRes?.donations || [], myRes?.donations || []);
-      })
-      .catch((error: any) => {
+
+    const loadDonations = async () => {
+      if (role === 'volunteer') {
+        try {
+          const coords = await getCurrentCoords();
+          await updateVolunteerLocation(coords.lat, coords.lng);
+        } catch (error) {
+          console.warn('Could not record volunteer location:', error);
+        }
+      }
+
+      try {
+        if (role === 'donor') {
+          const [allRes, myRes] = await Promise.all([getDonations(), getMyDonations()]);
+          if (!active) return;
+          applyFetchedData(allRes?.donations || [], myRes?.donations || []);
+        } else {
+          const allRes = await getDonations();
+          if (!active) return;
+          applyAvailableDonations(allRes?.donations || []);
+        }
+      } catch (error: any) {
         if (!active) return;
         const msg =
           error?.response?.data?.message ||
@@ -315,11 +388,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
           'Could not fetch donations from server.';
         setDonationLoadError(msg);
         console.error('Error loading donations:', error);
-      });
+      }
+    };
+
+    void loadDonations();
     return () => {
       active = false;
     };
-  }, [userToken, applyFetchedData]);
+  }, [userToken, role, applyAvailableDonations, applyFetchedData]);
+
+  useEffect(() => {
+    if (!userToken || role !== 'volunteer') return;
+
+    return connectVolunteerNotifications(userToken, () => {
+      void refreshDonations();
+    });
+  }, [userToken, role, refreshDonations]);
 
   const login = async (token: string, newRole?: UserRole, userData?: any) => {
     setApiAuthToken(token);
@@ -455,9 +539,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       title: donation.title || 'Surplus Meal Portions',
       subtitle: `${donation.donorName || currentUser?.name || 'Donor'} · ${donation.servings || 0} servings`,
       servings: donation.servings || 0,
-      category: donation.category || 'Cooked meals',
       pickupLocation: donation.pickupLocation || currentUser?.address || 'Address provided by donor',
-      preparedTime: donation.preparedTime || 'Just now',
+      postedTime: donation.postedTime || 'Just now',
       collectDeadline: donation.collectDeadline || 'Today',
       collectByIso: donation.collectByIso,
       timeLeft: donation.timeLeft || 'Active now',
@@ -486,7 +569,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         activeRescueStage,
         isLoadingDonations,
         donationLoadError,
+        isLoadingClaims,
+        claimsLoadError,
         refreshDonations,
+        refreshDonationsWithLocation,
+        loadMyDonations,
         refreshUserProfile,
         claimRescue,
         deleteDonationItem,

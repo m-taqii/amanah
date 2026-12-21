@@ -181,6 +181,8 @@ async function updateProfile(
 export interface DonationPayload {
   title: string;
   amount: number;
+  lat?: number;
+  lng?: number;
   pickupLocation?: string;
   collectBy: string | Date;
   imageUrl?: string;
@@ -258,6 +260,12 @@ async function submitPickupDecision(
   return response.data;
 }
 
+// Record the authenticated volunteer's current GPS coordinates
+async function updateVolunteerLocation(lat: number, lng: number): Promise<any> {
+  const response = await api.patch('/volunteers/location', { lat, lng });
+  return response.data;
+}
+
 export {
   login,
   register,
@@ -271,5 +279,6 @@ export {
   updateDonationStatus,
   verifyDonationOtp,
   submitPickupDecision,
+  updateVolunteerLocation,
 };
 export default api;
