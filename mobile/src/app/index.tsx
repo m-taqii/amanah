@@ -9,6 +9,7 @@ import { BottomNavBar } from '@/components/BottomNavBar';
 import { DonorHomeScreen } from '@/components/screens/DonorHomeScreen';
 import { ShareSurplusScreen } from '@/components/screens/ShareSurplusScreen';
 import { NearbyRescuesScreen } from '@/components/screens/NearbyRescuesScreen';
+import { ClaimsScreen } from '@/components/screens/ClaimsScreen';
 import { RescueDetailsScreen } from '@/components/screens/RescueDetailsScreen';
 import { ActiveRescueScreen } from '@/components/screens/ActiveRescueScreen';
 import { ImpactScreen } from '@/components/screens/ImpactScreen';
@@ -162,7 +163,14 @@ export default function AppMainScreen() {
       return <ActiveRescueScreen onBack={() => setVolunteerSubScreen(null)} />;
     }
     if (activeTab === 'rescues') {
-      return <ActiveRescueScreen onBack={() => setActiveTab('nearby')} />;
+      return (
+        <ClaimsScreen
+          onSelectClaim={(claim) => {
+            setActiveRescueId(claim.id);
+            setVolunteerSubScreen('activeRescue');
+          }}
+        />
+      );
     }
     if (activeTab === 'impact') {
       return <ImpactScreen />;
