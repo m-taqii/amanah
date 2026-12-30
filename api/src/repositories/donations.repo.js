@@ -32,6 +32,7 @@ const donationWithPartiesSelect = {
     donorPhone: donorsTable.phone,
     donorAddress: donorsTable.address,
     claimerName: volunteersTable.name,
+    claimerOrganizationId: volunteersTable.organizationId,
     claimerOrganization: organizationsTable.name,
     claimerPhone: volunteersTable.phone,
     claimerAddress: organizationsTable.address,
@@ -176,6 +177,21 @@ export async function updateDonation(id, updatedDonation) {
         return res[0] || null;
     } catch (error) {
         console.error("Error updating donation:", error);
+        throw error;
+    }
+}
+
+/** Atomically claim an available donation so concurrent claims cannot overwrite each other. */
+export async function claimDonationAtomically(id, updates) {
+    try {
+        const res = await db
+            .update(donationTable)
+            .set({ ...updates, status: "claimed", updatedAt: new Date() })
+            .where(and(eq(donationTable.id, id), eq(donationTable.status, "available")))
+            .returning();
+        return res[0] || null;
+    } catch (error) {
+        console.error("Error claiming donation atomically:", error);
         throw error;
     }
 }

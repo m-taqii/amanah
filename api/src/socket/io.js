@@ -10,3 +10,7 @@ export function getIO() {
   }
   return io;
 }
+
+export function getIOOrNull() {
+  return io || null;
+}

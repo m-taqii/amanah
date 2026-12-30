@@ -16,7 +16,7 @@ import {
   verifyDonationOtp,
 } from '@/lib/api';
 import { getCurrentCoords } from '@/lib/getLocation';
-import { connectVolunteerNotifications } from '@/lib/notifications';
+import { connectDonationNotifications } from '@/lib/notifications';
 
 export type UserRole = 'donor' | 'volunteer';
 export type RescueStage = 'claimed' | 'collected' | 'delivered' | 'rejected';
@@ -208,53 +208,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isLoadingClaims, setIsLoadingClaims] = useState<boolean>(false);
   const [claimsLoadError, setClaimsLoadError] = useState<string | null>(null);
 
-  const applyFetchedData = useCallback((allDonationsRaw: any[], myDonationsRaw: any[]) => {
-    setDonationLoadError(null);
-    const mappedAll = sortRescuesByExpiry(
-      Array.isArray(allDonationsRaw) ? allDonationsRaw.map(mapApiDonationToRescue) : []
-    );
-    const mappedMine = sortRescuesByExpiry(
-      Array.isArray(myDonationsRaw) ? myDonationsRaw.map(mapApiDonationToRescue) : []
-    );
+  const syncActiveSelection = useCallback(
+    (mappedAll: RescueItem[], mappedMine: RescueItem[]) => {
+      setActiveRescueId((prevId) => {
+        const preserved =
+          (prevId && mappedMine.find((r) => r.id === prevId)) ||
+          (prevId && mappedAll.find((r) => r.id === prevId));
+        const primary =
+          preserved ||
+          mappedMine.find((r) => r.status === 'claimed' || r.status === 'collected') ||
+          mappedAll.find((r) => r.status === 'claimed' || r.status === 'collected') ||
+          mappedMine[0] ||
+          mappedAll[0];
 
-    setRescues(mappedAll);
-    setMyDonations(mappedMine);
-
-    const primary =
-      mappedMine.find((r) => r.status === 'claimed' || r.status === 'collected') ||
-      mappedAll.find((r) => r.status === 'claimed' || r.status === 'collected') ||
-      mappedMine[0] ||
-      mappedAll[0];
-    setActiveRescueId(primary?.id || '');
-    if (
-      primary?.status === 'collected' ||
-      primary?.status === 'delivered' ||
-      primary?.status === 'rejected'
-    ) {
-      setActiveRescueStage(primary.status);
-    } else {
-      setActiveRescueStage('claimed');
-    }
-  }, []);
-
-  const applyAvailableDonations = useCallback((donationsRaw: any[]) => {
-    setDonationLoadError(null);
-    setRescues(
-      sortRescuesByExpiry(
-        Array.isArray(donationsRaw) ? donationsRaw.map(mapApiDonationToRescue) : []
-      )
-    );
-  }, []);
+        if (
+          primary?.status === 'collected' ||
+          primary?.status === 'delivered' ||
+          primary?.status === 'rejected'
+        ) {
+          setActiveRescueStage(primary.status);
+        } else {
+          setActiveRescueStage('claimed');
+        }
+        return primary?.id || '';
+      });
+    },
+    []
+  );
 
   const loadMyDonations = useCallback(async () => {
     setIsLoadingClaims(true);
     setClaimsLoadError(null);
     try {
       const response = await getMyDonations();
-      const claims = Array.isArray(response?.donations)
-        ? response.donations.map(mapApiDonationToRescue)
-        : [];
-      setMyDonations(sortRescuesByExpiry(claims));
+      const claims = sortRescuesByExpiry(
+        Array.isArray(response?.donations)
+          ? response.donations.map(mapApiDonationToRescue)
+          : []
+      );
+      setMyDonations(claims);
     } catch (error: any) {
       const message =
         error?.response?.data?.message ||
@@ -267,31 +259,103 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loadDonations = useCallback(async (updateVolunteerLocationFirst: boolean) => {
-    setIsLoadingDonations(true);
-    try {
-      if (role === 'volunteer' && updateVolunteerLocationFirst) {
-        const coords = await getCurrentCoords();
-        await updateVolunteerLocation(coords.lat, coords.lng);
+  const loadDonations = useCallback(
+    async (
+      updateVolunteerLocationFirst: boolean,
+      ignoreLocationPromptError = false,
+      isStillActive: () => boolean = () => true
+    ) => {
+      setIsLoadingDonations(true);
+      try {
+        if (role === 'volunteer' && updateVolunteerLocationFirst) {
+          try {
+            const coords = await getCurrentCoords();
+            await updateVolunteerLocation(coords.lat, coords.lng);
+          } catch (locError) {
+            if (!ignoreLocationPromptError) {
+              throw locError;
+            }
+            console.warn('Could not record volunteer location:', locError);
+          }
+        }
+
+        const [allResult, myResult] = await Promise.allSettled([
+          getDonations(),
+          getMyDonations(),
+        ]);
+
+        if (!isStillActive()) return;
+
+        const mappedAll =
+          allResult.status === 'fulfilled'
+            ? sortRescuesByExpiry(
+                Array.isArray(allResult.value?.donations)
+                  ? allResult.value.donations.map(mapApiDonationToRescue)
+                  : []
+              )
+            : null;
+        const mappedMine =
+          myResult.status === 'fulfilled'
+            ? sortRescuesByExpiry(
+                Array.isArray(myResult.value?.donations)
+                  ? myResult.value.donations.map(mapApiDonationToRescue)
+                  : []
+              )
+            : null;
+
+        if (mappedAll !== null && mappedMine !== null) {
+          setDonationLoadError(null);
+          setClaimsLoadError(null);
+          setRescues(mappedAll);
+          setMyDonations(mappedMine);
+          syncActiveSelection(mappedAll, mappedMine);
+          return;
+        }
+
+        if (mappedAll !== null) {
+          setDonationLoadError(null);
+          setRescues(mappedAll);
+        } else if (allResult.status === 'rejected') {
+          const error: any = allResult.reason;
+          const msg =
+            error?.response?.data?.message ||
+            error?.message ||
+            'Could not load donations from server.';
+          setDonationLoadError(msg);
+          console.error('Error refreshing donations:', error);
+        }
+
+        if (mappedMine !== null) {
+          setClaimsLoadError(null);
+          setMyDonations(mappedMine);
+          syncActiveSelection([], mappedMine);
+        } else if (myResult.status === 'rejected') {
+          const error: any = myResult.reason;
+          const msg =
+            error?.response?.data?.message ||
+            error?.message ||
+            'Could not load your donations.';
+          setClaimsLoadError(msg);
+          if (role === 'donor') {
+            setDonationLoadError((prev) => prev || msg);
+          }
+        }
+      } catch (error: any) {
+        if (!isStillActive()) return;
+        const msg =
+          error?.response?.data?.message ||
+          error?.message ||
+          'Could not load donations from server.';
+        setDonationLoadError(msg);
+        console.error('Error refreshing donations:', error);
+      } finally {
+        if (isStillActive()) {
+          setIsLoadingDonations(false);
+        }
       }
-      if (role === 'donor') {
-        const [allRes, myRes] = await Promise.all([getDonations(), getMyDonations()]);
-        applyFetchedData(allRes?.donations || [], myRes?.donations || []);
-      } else {
-        const allRes = await getDonations();
-        applyAvailableDonations(allRes?.donations || []);
-      }
-    } catch (error: any) {
-      const msg =
-        error?.response?.data?.message ||
-        error?.message ||
-        'Could not load donations from server.';
-      setDonationLoadError(msg);
-      console.error('Error refreshing donations:', error);
-    } finally {
-      setIsLoadingDonations(false);
-    }
-  }, [applyAvailableDonations, applyFetchedData, role]);
+    },
+    [role, syncActiveSelection]
+  );
 
   const refreshDonations = useCallback(() => loadDonations(false), [loadDonations]);
   const refreshDonationsWithLocation = useCallback(
@@ -360,50 +424,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!userToken) return;
     let active = true;
 
-    const loadDonations = async () => {
-      if (role === 'volunteer') {
-        try {
-          const coords = await getCurrentCoords();
-          await updateVolunteerLocation(coords.lat, coords.lng);
-        } catch (error) {
-          console.warn('Could not record volunteer location:', error);
-        }
-      }
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      return loadDonations(role === 'volunteer', true, () => active);
+    });
 
-      try {
-        if (role === 'donor') {
-          const [allRes, myRes] = await Promise.all([getDonations(), getMyDonations()]);
-          if (!active) return;
-          applyFetchedData(allRes?.donations || [], myRes?.donations || []);
-        } else {
-          const allRes = await getDonations();
-          if (!active) return;
-          applyAvailableDonations(allRes?.donations || []);
-        }
-      } catch (error: any) {
-        if (!active) return;
-        const msg =
-          error?.response?.data?.message ||
-          error?.message ||
-          'Could not fetch donations from server.';
-        setDonationLoadError(msg);
-        console.error('Error loading donations:', error);
-      }
-    };
-
-    void loadDonations();
     return () => {
       active = false;
     };
-  }, [userToken, role, applyAvailableDonations, applyFetchedData]);
+  }, [userToken, role, loadDonations]);
 
   useEffect(() => {
-    if (!userToken || role !== 'volunteer') return;
+    if (!userToken) return;
 
-    return connectVolunteerNotifications(userToken, () => {
+    const handleSync = () => {
       void refreshDonations();
+    };
+
+    return connectDonationNotifications(userToken, {
+      onConnect: handleSync,
+      onDonationNew: handleSync,
+      onDonationUpdated: handleSync,
+      onDonationDeleted: ({ donationId }) => {
+        const deletedFormattedId = `AM-${String(donationId).padStart(4, '0')}`;
+        setRescues((prev) => prev.filter((r) => r.id !== deletedFormattedId));
+        setMyDonations((prev) => prev.filter((r) => r.id !== deletedFormattedId));
+        setActiveRescueId((prev) => (prev === deletedFormattedId ? '' : prev));
+        void refreshDonations();
+      },
     });
-  }, [userToken, role, refreshDonations]);
+  }, [userToken, refreshDonations]);
 
   const login = async (token: string, newRole?: UserRole, userData?: any) => {
     setApiAuthToken(token);
