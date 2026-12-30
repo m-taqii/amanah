@@ -118,7 +118,7 @@ export function RescueDetailsScreen({
       showsVerticalScrollIndicator={false}>
       {/* Hero Image */}
       <Image
-        source={rescue.imageUri || require('@/assets/images/biryani_trays.jpg')}
+        source={currentRescue.imageUri || require('@/assets/images/biryani_trays.jpg')}
         style={styles.heroImage}
         resizeMode="cover"
       />

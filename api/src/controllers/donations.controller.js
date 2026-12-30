@@ -1,4 +1,5 @@
 import {
+  claimDonationAtomically,
   createDonation as createDonationRepo,
   findAllDonations,
   findDonationById,
@@ -10,7 +11,11 @@ import {
   deleteDonation as deleteDonationRepo,
 } from "../repositories/donations.repo.js";
 import { uploadImage as uploadToImageKit } from "../services/imageUpload.service.js";
-import { notifyNearbyVolunteers } from "../services/notification.service.js";
+import {
+  notifyDonationDeleted,
+  notifyDonationUpdated,
+  notifyNearbyVolunteers,
+} from "../services/notification.service.js";
 import { sortDonations } from "../lib/donationSort.helper.js";
 import { parseCoordinates } from "../lib/location.helper.js";
 import {
@@ -313,8 +318,40 @@ async function updateDonation(req, res) {
       return res.status(400).json({ message: "No valid fields provided to update" });
     }
 
-    await updateDonationRepo(id, updates);
+    const previousClaimedBy = existing.claimedBy;
+    const previousOrganizationId = existing.claimerOrganizationId;
+    const previousLat = existing.lat;
+    const previousLng = existing.lng;
+
+    if (status === "claimed") {
+      const claimedRow = await claimDonationAtomically(id, updates);
+      if (!claimedRow) {
+        return res.status(409).json({ message: "Donation is no longer available to claim" });
+      }
+    } else {
+      await updateDonationRepo(id, updates);
+    }
+
     const updated = await findDonationById(id);
+    const shouldNotifyNearby =
+      status === "claimed" ||
+      status === "available" ||
+      status === "expired" ||
+      isEditingDetails ||
+      Boolean(req.body.imageUrl);
+
+    try {
+      await notifyDonationUpdated(updated, {
+        previousClaimedBy,
+        previousOrganizationId,
+        previousLat,
+        previousLng,
+        notifyNearby: shouldNotifyNearby,
+      });
+    } catch (notificationError) {
+      console.error("Update donation notification error:", notificationError);
+    }
+
     return res.status(200).json({
       message: "Donation updated successfully",
       donation: serializeDonationForUser(updated, req.user),
@@ -343,6 +380,13 @@ async function deleteDonation(req, res) {
     }
 
     await deleteDonationRepo(id);
+
+    try {
+      await notifyDonationDeleted(existing);
+    } catch (notificationError) {
+      console.error("Delete donation notification error:", notificationError);
+    }
+
     return res.status(200).json({ message: "Donation deleted successfully" });
   } catch (error) {
     console.error("Delete donation error:", error);
@@ -385,6 +429,12 @@ async function verifyPickupOtp(req, res) {
       otpVerifiedAt: existing.otpVerifiedAt || new Date(),
     });
     const updated = await findDonationById(id);
+
+    try {
+      await notifyDonationUpdated(updated);
+    } catch (notificationError) {
+      console.error("Verify pickup OTP notification error:", notificationError);
+    }
 
     return res.status(200).json({
       message: "OTP verified. Inspect the food quality and choose Accept or Reject.",
@@ -430,6 +480,13 @@ async function submitPickupDecision(req, res) {
     if (decision === "accept") {
       await updateDonationRepo(id, { status: "collected" });
       const updated = await findDonationById(id);
+
+      try {
+        await notifyDonationUpdated(updated);
+      } catch (notificationError) {
+        console.error("Accept pickup notification error:", notificationError);
+      }
+
       return res.status(200).json({
         message: "Donation accepted and marked as collected",
         donation: serializeDonationForUser(updated, req.user),
@@ -450,6 +507,13 @@ async function submitPickupDecision(req, res) {
         rejectedAt: new Date(),
       });
       const updated = await findDonationById(id);
+
+      try {
+        await notifyDonationUpdated(updated);
+      } catch (notificationError) {
+        console.error("Reject pickup notification error:", notificationError);
+      }
+
       return res.status(200).json({
         message: "Donation rejected with reason recorded",
         donation: serializeDonationForUser(updated, req.user),
